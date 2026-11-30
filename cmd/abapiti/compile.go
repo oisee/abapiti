@@ -241,7 +241,7 @@ func runCompileTs(cmd *cobra.Command, args []string) error {
 
 	// Check if Node.js is available
 	if _, err := exec.LookPath("node"); err != nil {
-		return fmt.Errorf("Node.js is required for TypeScript transpilation.\nInstall from https://nodejs.org/ or use: nvm install node")
+		return fmt.Errorf("Node.js is required by the legacy TypeScript transpiler.\nWithout Node, use: abapiti emit-abap --tsconfig tsconfig.json -o out/ %s", inputFile)
 	}
 
 	// Find ts_ast.js
