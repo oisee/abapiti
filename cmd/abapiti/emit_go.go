@@ -11,7 +11,6 @@ import (
 	"github.com/oisee/abapiti/hir"
 	gohir "github.com/oisee/abapiti/hir/golang"
 	"github.com/oisee/abapiti/tsfront"
-	"github.com/oisee/abapiti/tsfront/overrides"
 	"github.com/spf13/cobra"
 )
 
@@ -38,42 +37,13 @@ func runEmitGo(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	externFile, _ := f.GetString("externs")
-	modules, err := tsfront.ReadExterns(externFile)
+	var options tsfront.LowerOptions
+	r, err := lowerProject(cmd, args, &options)
 	if err != nil {
 		return err
 	}
-	registry, err := overrides.New()
-	mode, _ := f.GetString("overrides")
-	switch mode {
-	case "none":
-	case "registry":
-		registry, err = tsfront.RegistryOverrides()
-	default:
-		return fmt.Errorf("--overrides: use none or registry")
-	}
-	if err != nil {
-		return err
-	}
-	var coverage *tsfront.Reachability
-	if path, _ := f.GetString("reachability"); path != "" {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		coverage, err = tsfront.ParseReachability(data, nil)
-		if err != nil {
-			return err
-		}
-		if len(coverage.Inputs) > 0 || coverage.UpstreamPin != "" {
-			return fmt.Errorf("--reachability takes a generic workload manifest (no upstreamPin, no inputs)")
-		}
-	}
+	modules := options.Externs
 	trap, _ := f.GetBool("trap-on-failure")
-	r, err := tsfront.LowerProjectWithOptions(config, args, registry, coverage, tsfront.LowerOptions{Externs: modules, TrapOnFailure: trap})
-	if err != nil {
-		return err
-	}
 	out, _ := f.GetString("output")
 	if trap {
 		if err := writeEvidence(filepath.Join(out, "evidence"), r); err != nil {

@@ -266,6 +266,7 @@ One Go module, one CLI (`abapiti`), several frontends. Status as of 2026-10-03:
 | **`abap/wasm_compiler/`** (WASM → ABAP, written in ABAP) — **experimental, deprecated (2026-10-10): tests off by default (`go test -tags wasmlegacy ./wasm`), planned for removal; the supported path is TypeScript → HIR → ABAP/Go** | `.wasm` xstring → ABAP source, then `GENERATE SUBROUTINE POOL` on SAP | Self-hosting run on SAP (a 785-line compiler); it has an ABAP Unit class. | Not packaged for installation. Depends on `GENERATE SUBROUTINE POOL`, which OSD most likely cannot run. |
 | **`llvm/`** (LLVM IR / C → ABAP) | `.ll` or `.c` (via `clang`) → typed `CLASS-METHODS`; optional abapGit zip; multi-class split | 3 tests pass (a 34-function C corpus, leaf functions, control flow). FatFS: 28 functions → 8,016 lines, 0 TODOs, verified 5/5 on SAP via `GENERATE SUBROUTINE POOL`. QuickJS: 537 methods / 124 K lines, 0 TODOs. | QuickJS-as-ABAP is verified only natively (via `llc`), not on SAP. Test coverage is thin. `.c` input needs `clang` on the PATH. |
 | **`ts/`** (TypeScript → ABAP) | TS → JSON AST (node + `ts/ts_ast.js`) → ABAP classes | A lexer modelled on abaplint's was transpiled to ABAP (55 classes in `ts/testdata/abaplint_lexer/`) and ran on SAP. | Needs node and `npm install` at runtime, and finds `ts_ast.js` only from a source checkout (or `ABAPITI_TS_AST_PATH`). Its test skips without the TypeScript toolchain. |
+| **`tsfront/`** + **`hir/`** (TypeScript → HIR → ABAP or Go, the supported path) | A tsconfig project → the tsgo checker in-process → HIR → ABAP classes and interfaces (`emit-abap`) or a Go module (`emit-go`) | abaplint's core: 11,060 of its tests pass on the ABAP and the Go output. One Go binary, no Node at run time. | Bodies the lowering does not support are refused, or become source-located traps with `--trap-on-failure`. Generated names are hashed (`names.json` maps them back to file:line); there is no `--prefix`. |
 | **`ts2go/`** (TypeScript → Go) | TS AST → Go | Produced valid Go from the same lexer. | No tests, no caller. |
 | **`jseval/`** + **`abap/jseval/`** | A JavaScript interpreter in Go (the oracle) and in ABAP (`ZCL_JSEVAL*`) | The Go side passes 109 subtests; the ABAP side ran on SAP (v0.3.3). | No harness yet runs both on the same inputs. |
 | Go → ABAP | | Does not exist. | |
@@ -281,7 +282,9 @@ abapiti compile wasm add.wasm -o out/          # out/zcl_wasm_add.clas.abap
 abapiti add.wasm                               # shortcut for "compile wasm", to stdout
 abapiti compile llvm prog.c --class zcl_prog   # needs clang
 abapiti compile llvm prog.ll --zip -o prog.zip # abapGit zip
-abapiti compile ts lexer.ts -o out/            # needs node + npm install, from a checkout
+abapiti emit-abap --tsconfig tsconfig.json -o out/ lexer.ts  # TS project → ABAP, no Node
+abapiti emit-go --tsconfig tsconfig.json -o out/ --build lexer.ts  # the same project → Go
+abapiti compile ts lexer.ts -o out/            # legacy: needs node + npm install, from a checkout
 abapiti abaplint -o out/                       # abaplint core → ABAP, no Node needed
 ```
 
