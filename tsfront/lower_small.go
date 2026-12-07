@@ -92,7 +92,7 @@ func (l *lowerer) inOperator(n *ast.Node, b *ast.BinaryExpression) *hir.Expr {
 		// A TS index-signature record is represented by an ordered map;
 		// an actual JS Map's entries are NOT its object properties.
 		t := l.ck.GetTypeAtLocation(b.Right)
-		if t != nil && t.Symbol() != nil && t.Symbol().Name == "Map" {
+		if t != nil && t.Symbol() != nil && libraryMapName(t.Symbol().Name) {
 			l.diagf(n, "unsupported-expr", "in on a JavaScript Map tests object properties, not entries")
 			return nil
 		}
@@ -124,6 +124,15 @@ func (l *lowerer) inOperator(n *ast.Node, b *ast.BinaryExpression) *hir.Expr {
 				}
 			}
 			return hir.L(hir.T(hir.Bool), false)
+		}
+	}
+	if obj.Type.Kind == hir.InterfaceRef && b.Left.Kind == ast.KindStringLiteral {
+		// Every lowered object of an interface type is an instance of a class
+		// implementing it, so a method the interface requires is present.
+		if t := l.ck.GetTypeAtLocation(b.Right); t != nil {
+			if prop := l.ck.GetPropertyOfType(t, b.Left.Text()); prop != nil && prop.Flags&ast.SymbolFlagsMethod != 0 && prop.Flags&ast.SymbolFlagsOptional == 0 {
+				return hir.L(hir.T(hir.Bool), true)
+			}
 		}
 	}
 	l.diagf(n, "unsupported-expr", "in requires a record or a literal property on a lowered shape (got %s)", obj.Type.String())

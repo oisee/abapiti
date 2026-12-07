@@ -389,6 +389,9 @@ func (p *Program) lowerWithOptions(files []string, registry *overrides.Registry,
 	}
 	l.finishCaptureCells()
 	l.pruneFunctionPlaceholders()
+	if !l.unprunedFeatures {
+		l.dropRedeclaredFields()
+	}
 	for _, pair := range l.callableBodies {
 		pair[0].Body = pair[1].Body
 	}
@@ -506,7 +509,15 @@ type lowerer struct {
 	thisOverride *hir.Expr
 	// widenedLets: let symbols whose HIR type is the common base of their
 	// assignments; the checker's narrower view of them is not applied.
-	widenedLets        map[*ast.Symbol]bool
+	widenedLets map[*ast.Symbol]bool
+	// overrideLocals: locals declared by a reviewed statement override, whose
+	// HIR type is the override's and not the checker's view of the source.
+	overrideLocals map[*ast.Symbol]bool
+	// staticThis: the class `this` names inside a closure lowered from a
+	// static method, whose own l.class is the closure class.
+	staticThis *hir.Class
+	// bindReceiver: the receiver of the x.m.bind(x) being lowered.
+	bindReceiver       *ast.Node
 	collectionShapes   map[string]bool
 	collectionElements map[string]bool
 	// guards: locals proven present by an enclosing definedness guard
@@ -820,6 +831,10 @@ func (l *lowerer) moduleVar(d *ast.Node, mod *hir.Class) []*hir.Stmt {
 	name := d.Name().Text()
 	init := d.Initializer()
 	sym := d.Symbol()
+	if l.sentinelDeclaration(name) {
+		l.diagf(d, "note-override", "copy-on-write sentinel %s: each use allocates or compares, no storage", name)
+		return nil
+	}
 	if init != nil && !l.moduleInitializer(init) && !(l.integerOptions.TrapOnFailure && strings.HasPrefix(l.relFile(l.file), "test/")) {
 		l.diagf(init, "unsupported-static-init", "module initializer is not provably pure and order-independent")
 		return nil
@@ -940,6 +955,30 @@ func (l *lowerer) isNewCollection(n *ast.Node) bool {
 	return len(args) == 1 && args[0].Kind == ast.KindArrayLiteralExpression
 }
 
+// fieldCollectionType types an unannotated `new Set([...])` or
+// `new Array([...])` field initializer from the checker. Only a non-empty
+// literal whose inferred element type maps to a concrete type is accepted: an
+// empty literal infers never/any and still needs the explicit annotation.
+func (l *lowerer) fieldCollectionType(n *ast.Node) (hir.Type, bool) {
+	args := n.Arguments()
+	if len(n.TypeArguments()) > 0 || len(args) != 1 || len(args[0].AsArrayLiteralExpression().Elements.Nodes) == 0 {
+		return hir.Type{}, false
+	}
+	before := len(l.diags)
+	l.hint = hir.Type{}
+	t := l.mapCheckerType(n, l.ck.GetTypeAtLocation(n))
+	clean := len(l.diags) == before
+	l.diags = l.diags[:before]
+	if !clean || len(t.Args) != 1 || (t.Kind != hir.OrderedSet && t.Kind != hir.Array) {
+		return hir.Type{}, false
+	}
+	switch t.Args[0].Kind {
+	case hir.Void, hir.Dynamic, "":
+		return hir.Type{}, false
+	}
+	return t, true
+}
+
 // collectionInit lowers `new Set<T>([...])` in a statement context into a
 // fresh collection plus one insert per element.
 func (l *lowerer) collectionInit(n *ast.Node) ([]*hir.Stmt, *hir.Expr) {
@@ -952,6 +991,22 @@ func (l *lowerer) collectionInit(n *ast.Node) ([]*hir.Stmt, *hir.Expr) {
 		elemType, ok = l.typeArgAt(n, 0)
 	case "Array":
 		elemType, ok = l.typeArgAt(n, 0)
+	case "Map":
+		// Literal [key, value] rows need only map.set; other sources are
+		// copied with iteration ops the pruned build has not reviewed.
+		if !l.unprunedFeatures && (len(args) != 1 || args[0].Kind != ast.KindArrayLiteralExpression) {
+			l.diagf(n, "unsupported-new", "new %s is not lowered", name)
+			return nil, nil
+		}
+		saved := l.pend
+		l.pend = nil
+		m := l.mapFromIterable(n, args[0])
+		stmts := l.pend
+		l.pend = saved
+		if m == nil {
+			return nil, nil
+		}
+		return stmts, m
 	default:
 		l.diagf(n, "unsupported-new", "new %s is not lowered", name)
 		return nil, nil
@@ -1037,4 +1092,38 @@ func (l *lowerer) classesByQualifiedName(name string) *hir.Class {
 		}
 	}
 	return nil
+}
+
+// dropRedeclaredFields removes an instance field that a subclass redeclares
+// with its ancestor's type (`public severity?: Severity = Severity.Warning`
+// in a rule's configuration): TS keeps one property, so the subclass's
+// initializer assigns the inherited field. The full build reaches the same
+// shape through its verifier repair.
+func (l *lowerer) dropRedeclaredFields() {
+	classes := map[string]*hir.Class{}
+	for _, c := range l.out.Classes {
+		classes[c.Name] = c
+	}
+	inherited := func(c *hir.Class, f hir.Field) bool {
+		for seen, base := map[string]bool{}, classes[c.Super]; base != nil && !seen[base.Name]; base = classes[base.Super] {
+			seen[base.Name] = true
+			for _, b := range base.Fields {
+				if b.Name == f.Name && !b.Static && b.Type.Equal(f.Type) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, c := range l.out.Classes {
+		kept := c.Fields[:0]
+		for _, f := range c.Fields {
+			if !f.Static && inherited(c, f) {
+				l.diagf(nil, "note-redeclared-field", "%s.%s redeclares the inherited field; the initializer assigns it", c.Name, f.Name)
+				continue
+			}
+			kept = append(kept, f)
+		}
+		c.Fields = kept
+	}
 }

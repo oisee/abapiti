@@ -14,6 +14,11 @@ import (
 func (l *lowerer) tryStatement(n *ast.Node) *hir.Stmt {
 	t := n.AsTryStatement()
 	if t.FinallyBlock != nil && t.CatchClause == nil {
+		if !l.containsLoopControl(t.TryBlock) {
+			if s, ok := l.tryFinallyTailReturn(n, t); ok {
+				return s
+			}
+		}
 		if l.containsReturn(t.TryBlock) || l.containsLoopControl(t.TryBlock) {
 			l.diagf(t.FinallyBlock, "unsupported-statement", "finally with return, break or continue in the try block is not lowered")
 			return nil
@@ -143,7 +148,7 @@ func (l *lowerer) switchStatement(n *ast.Node) *hir.Stmt {
 			}
 		}
 		if len(statements) > 0 {
-			if switchNestedBreak(c) {
+			if !switchBreaksStructured(clauseStatements(c)) {
 				l.diagf(c, "unsupported-statement", "nested break targeting switch is not lowered")
 				return nil
 			}
@@ -193,7 +198,7 @@ func (l *lowerer) switchStatement(n *ast.Node) *hir.Stmt {
 		}
 		l.push()
 		defer l.pop()
-		return hir.B(l.stmtList(clauseStatements(c))...)
+		return hir.B(l.switchClauseStmts(clauseStatements(c))...)
 	}
 	// Default is the fallback after *all* case tests, wherever it appears.
 	var chain *hir.Stmt
@@ -288,7 +293,37 @@ func switchClauseEnds(n *ast.Node) bool {
 	return false
 }
 
-func switchNestedBreak(c *ast.Node) bool {
+func isSwitchBreak(n *ast.Node) bool {
+	return n.Kind == ast.KindBreakStatement && n.AsBreakStatement().Label == nil
+}
+
+func hasDirectBreak(block *ast.Node) bool {
+	for _, s := range block.AsBlock().Statements.Nodes {
+		if isSwitchBreak(s) {
+			return true
+		}
+	}
+	return false
+}
+
+// guardedBreak reports `if (c) { ...; break; }` without else: the break ends
+// the clause, so the statements after the if run only when c is false.
+func guardedBreak(n *ast.Node) bool {
+	if n.Kind != ast.KindIfStatement || n.AsIfStatement().ElseStatement != nil {
+		return false
+	}
+	then := n.AsIfStatement().ThenStatement
+	if then.Kind != ast.KindBlock {
+		return false
+	}
+	list := then.AsBlock().Statements.Nodes
+	if len(list) == 0 || !isSwitchBreak(list[len(list)-1]) {
+		return false
+	}
+	return switchBreaksStructured(list[:len(list)-1]) && !breaksSwitch(list[:len(list)-1])
+}
+
+func breaksSwitch(list []*ast.Node) bool {
 	var walk func(*ast.Node) bool
 	walk = func(n *ast.Node) bool {
 		switch n.Kind {
@@ -300,7 +335,7 @@ func switchNestedBreak(c *ast.Node) bool {
 		}
 		return n.ForEachChild(walk)
 	}
-	for _, s := range clauseStatements(c) {
+	for _, s := range list {
 		if walk(s) {
 			return true
 		}
@@ -308,18 +343,100 @@ func switchNestedBreak(c *ast.Node) bool {
 	return false
 }
 
+// switchBreaksStructured accepts the switch-targeting breaks that end the
+// clause in a structured way: a direct break (the rest is unreachable), a
+// braced block holding one, and guarded breaks, whose remaining statements
+// become the else branch.
+func switchBreaksStructured(list []*ast.Node) bool {
+	for i, s := range list {
+		switch {
+		case isSwitchBreak(s):
+			return true
+		case s.Kind == ast.KindBlock && hasDirectBreak(s):
+			return switchBreaksStructured(s.AsBlock().Statements.Nodes)
+		case guardedBreak(s):
+			return switchBreaksStructured(list[i+1:])
+		case breaksSwitch([]*ast.Node{s}):
+			return false
+		}
+	}
+	return true
+}
+
+// switchClauseStmts lowers a clause accepted by switchBreaksStructured:
+// `if (c) { a; break; } b` is `if (c) { a } else { b }`.
+func (l *lowerer) switchClauseStmts(list []*ast.Node) []*hir.Stmt {
+	var out []*hir.Stmt
+	for i, s := range list {
+		switch {
+		case isSwitchBreak(s):
+			return out
+		case s.Kind == ast.KindBlock && hasDirectBreak(s):
+			l.push()
+			inner := l.switchClauseStmts(s.AsBlock().Statements.Nodes)
+			l.pop()
+			return append(out, hir.B(inner...))
+		case guardedBreak(s):
+			ifs := s.AsIfStatement()
+			then := ifs.ThenStatement.AsBlock().Statements.Nodes
+			saved := l.pend
+			l.pend = nil
+			cond := l.condition(ifs.Expression)
+			pre := l.pend
+			l.pend = saved
+			out = append(out, pre...)
+			l.push()
+			body := l.switchClauseStmts(then[:len(then)-1])
+			l.pop()
+			rest := l.switchClauseStmts(list[i+1:])
+			return append(out, &hir.Stmt{Kind: hir.If, Node: l.node(s), X: cond, Body: hir.B(body...), Else: hir.B(rest...)})
+		default:
+			out = append(out, l.stmts(s)...)
+		}
+	}
+	return out
+}
+
 // clauseStatements returns a case clause's statements up to its direct
 // `break` (the if/else chain ends the clause anyway); statements after
 // the break are unreachable.
+//
+// A braced body `case X: { ...; break; }` is flattened up to that break: the
+// clause body is lowered in its own scope already, so the block's bindings
+// keep their extent, and nothing after the break is reachable.
 func clauseStatements(c *ast.Node) []*ast.Node {
 	var out []*ast.Node
 	for _, s := range c.AsCaseOrDefaultClause().Statements.Nodes {
 		if s.Kind == ast.KindBreakStatement && s.AsBreakStatement().Label == nil {
 			break
 		}
+		// A braced body ending in break is flattened into the clause, which
+		// is lowered in its own scope. Its declarations then shadow nothing
+		// provided the clause declared nothing before the block.
+		if s.Kind == ast.KindBlock {
+			inner := s.AsBlock().Statements.Nodes
+			for i, x := range inner {
+				if x.Kind == ast.KindBreakStatement && x.AsBreakStatement().Label == nil {
+					if declaresNothing(out) {
+						return append(out, inner[:i]...)
+					}
+					break
+				}
+			}
+		}
 		out = append(out, s)
 	}
 	return out
+}
+
+func declaresNothing(list []*ast.Node) bool {
+	for _, x := range list {
+		switch x.Kind {
+		case ast.KindVariableStatement, ast.KindFunctionDeclaration, ast.KindClassDeclaration:
+			return false
+		}
+	}
+	return true
 }
 
 // destructureDecl lowers `const {a: x, b} = expr` and `const [x, y] = expr`.
@@ -356,4 +473,61 @@ func (l *lowerer) stmtList(nodes []*ast.Node) []*hir.Stmt {
 		out = append(out, l.stmts(s)...)
 	}
 	return out
+}
+
+// tryFinallyTailReturn lowers try { ...; return x } finally { f } when that
+// tail is the only return of the try block: the value is computed inside the
+// protected region, f runs (also on a raise, which re-raises), then the saved
+// value is returned. JavaScript evaluates x before f in the same order.
+func (l *lowerer) tryFinallyTailReturn(n *ast.Node, t *ast.TryStatement) (*hir.Stmt, bool) {
+	stmts := t.TryBlock.AsBlock().Statements.Nodes
+	if len(stmts) == 0 || l.method == nil || l.method.Result.Kind == hir.Void || l.asyncMethods[l.method] {
+		return nil, false
+	}
+	last := stmts[len(stmts)-1]
+	if last.Kind != ast.KindReturnStatement || last.AsReturnStatement().Expression == nil {
+		return nil, false
+	}
+	for _, s := range stmts[:len(stmts)-1] {
+		if l.containsReturn(s) {
+			return nil, false
+		}
+	}
+	result := l.method.Result
+	slot := result
+	if slot.Kind != hir.Optional {
+		slot = hir.T(hir.Optional, result)
+	}
+	l.serial++
+	name := "r" + itoa(l.serial)
+	l.declare(name, slot)
+	decl := &hir.Stmt{Kind: hir.VarDecl, Node: l.node(n), Name: name, Type: slot, X: &hir.Expr{Kind: hir.Lit, Type: slot}}
+	l.push()
+	body := []*hir.Stmt{}
+	for _, s := range stmts[:len(stmts)-1] {
+		body = append(body, l.stmts(s)...)
+	}
+	saved := l.pend
+	l.pend = nil
+	l.hint = result
+	x := l.expr(last.AsReturnStatement().Expression)
+	l.hint = hir.Type{}
+	if x != nil {
+		x = l.presentValue(last.AsReturnStatement().Expression, x, result)
+	}
+	body = append(body, l.pend...)
+	l.pend = saved
+	l.pop()
+	if x == nil {
+		return nil, true
+	}
+	body = append(body, &hir.Stmt{Kind: hir.Assign, Node: l.node(last), X: hir.V(name, slot), Y: l.coerce(l.coerce(x, result), slot)})
+	l.diagf(n, "note-finally", "try/finally with a tail return lowered as catch-all, finally block, re-raise, then return")
+	var value *hir.Expr = hir.V(name, slot)
+	if slot.Kind != result.Kind {
+		value = &hir.Expr{Kind: hir.Narrow, Node: l.node(last), Type: result, X: value}
+	}
+	return hir.B(decl,
+		&hir.Stmt{Kind: hir.Finally, Node: l.node(n), Body: hir.B(body...), Else: l.scopeBlock(t.FinallyBlock)},
+		&hir.Stmt{Kind: hir.Return, Node: l.node(last), X: value}), true
 }

@@ -318,6 +318,8 @@ func sha1Hex(s jsString) jsString {sum:=sha1.Sum([]byte(s.String()));return str(
 func integerString(x int64) jsString     { return str(strconv.FormatInt(x, 10)) }
 func numberRemainder2(x float64) float64 { return math.Mod(x, 2) }
 func numberCeil(x float64) float64 { return math.Ceil(x) }
+func numberFloor(x float64) float64 { return math.Floor(x) }
+func numberAbs(x float64) float64 { return math.Abs(x) }
 func dynString(d *dynamic) jsString {
 	if d == nil || d.Tag != 1 {
 		panic(newRangeFault())
@@ -459,6 +461,24 @@ func (a *array[T]) matchIndex() int32 {if !a.HasMatchIndex {panic(newTrap("globa
 func presentArray[T any](a *array[optional[T]]) *array[T] {
  if a==nil{return nil};out:=&array[T]{Items:make([]T,len(a.Items))}
  for i,v:=range a.Items {out.Items[i]=unwrap(v)}
+ return out
+}
+
+func presentRefArray[S any, T any](a *array[S]) *array[T] {
+ if a==nil{return nil};out:=&array[T]{Items:make([]T,len(a.Items))}
+ for i,v:=range a.Items {if nilRef(v) {panic(newTrap("absent reference in a narrowed array"))};out.Items[i]=any(v).(T)}
+ return out
+}
+
+func convertRefArray[S any, T any](a *array[S]) *array[T] {
+ if a==nil{return nil};out:=&array[T]{Items:make([]T,len(a.Items))}
+ for i,v:=range a.Items {if !nilRef(v) {out.Items[i]=any(v).(T)}}
+ return out
+}
+
+func optionalArray[T any](a *array[T]) *array[optional[T]] {
+ if a==nil{return nil};out:=&array[optional[T]]{Items:make([]optional[T],len(a.Items))}
+ for i,v:=range a.Items {if !a.Missing[int32(i)] {out.Items[i]=present(v)}}
  return out
 }
 
