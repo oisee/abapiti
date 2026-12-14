@@ -1,6 +1,7 @@
 package abap
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -90,10 +91,11 @@ func (e *emitter) dynamicAbsentKeys() {
 	}
 	d := e.name("runtime.dynamic")
 	storage := e.name("view.storage")
-	anchor := "METHOD get.\nIF tag = tag_ref.\nDATA adapter TYPE REF TO " + storage + ".\n"
+	// The get refusal, wherever other prefixes (constructor, name) put it.
+	anchor := "IF oval IS BOUND AND oval IS NOT INSTANCE OF " + storage + ".\nRAISE EXCEPTION TYPE " + e.name("view.refusal") + " EXPORTING reason = `live_class_view.go: dynamic.get:"
 	file := d + ".clas.abap"
-	if strings.Count(e.files[file], anchor) != 1 {
-		return
+	if n := strings.Count(e.files[file], anchor); n != 1 {
+		panic(fmt.Sprintf("dynamic_absent_keys.go: dynamic.get refusal found %d times, want 1", n))
 	}
 	cond := "oval IS BOUND AND oval IS NOT INSTANCE OF " + storage + " AND oval IS INSTANCE OF " + e.name("runtime.described")
 	for _, c := range e.p.Classes {
@@ -102,10 +104,10 @@ func (e *emitter) dynamicAbsentKeys() {
 		}
 	}
 	var b strings.Builder
-	b.WriteString(anchor + "IF " + cond + ".\nCASE p0.\n")
+	b.WriteString("IF " + cond + ".\nCASE p0.\n")
 	for _, k := range keys {
 		b.WriteString("WHEN `" + strings.ReplaceAll(k, "`", "``") + "`.\nRETURN.\n")
 	}
-	b.WriteString("ENDCASE.\nENDIF.\n")
+	b.WriteString("ENDCASE.\nENDIF.\n" + anchor)
 	e.files[file] = strings.Replace(e.files[file], anchor, b.String(), 1)
 }

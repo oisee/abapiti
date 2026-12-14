@@ -25,6 +25,8 @@ func TestDynamicGetAbsentKeyOnNominalReference(t *testing.T) {
 	probe := &hir.Class{Name: "ThenProbe", Methods: []*hir.Method{
 		static(method("thenAbsent", boolean, ret(rt("dynamic.isNullish", rt("dynamic.get", obj(), dyn, hir.L(str, "then")), boolean)))),
 		static(method("filesRead", boolean, ret(rt("dynamic.isNullish", rt("dynamic.get", obj(), dyn, hir.L(str, "files")), boolean)))),
+		// The constructor read puts its own prefix in front of dynamic.get, as in step 4b.
+		static(method("ctorName", str, ret(rt("dynamic.recordString", rt("dynamic.get", rt("dynamic.get", obj(), dyn, hir.L(str, "constructor")), dyn, hir.L(str, "name")), str)))),
 		// Activates the live view ABI and the descriptors, as in the step-4b program.
 		static(method("remove", boolean, ret(rt("dynamic.delete", obj(), boolean, hir.L(str, "files"))))),
 		static(method("isRegistry", boolean, ret(&hir.Expr{Kind: hir.InstanceOf, X: newObj(hir.Ref("Registry")), Y: &hir.Expr{Kind: hir.ClassOf, Owner: "Registry", Type: hir.T(hir.ClassValue)}, Type: boolean}))),
