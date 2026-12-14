@@ -518,7 +518,7 @@ func (e *emitter) scanUsage() {
 		if x.Kind == hir.RuntimeOp && x.Op == "dynamic.materialize" {
 			e.materializer(x.Type)
 		}
-		if x.Kind == hir.RuntimeOp && (x.Op == "regexp.exec" || x.Op == "regexp.lastIndex" || x.Op == "regexp.setLastIndex") {
+		if x.Kind == hir.RuntimeOp && (x.Op == "regexp.exec" || x.Op == "regexp.matchAllNext" || x.Op == "regexp.lastIndex" || x.Op == "regexp.setLastIndex") {
 			e.execUsed = true
 			e.jsRegexpUsed = true
 		}
@@ -2344,6 +2344,20 @@ func (b *body) runtimeOp(x *hir.Expr, n string) {
 		b.e.matchUsed = true
 		b.e.execUsed = true
 		b.line(n + " = " + b.e.name("runtime.regexp_js") + "=>exec_legacy( p0 = " + a + " p1 = " + args[0] + " ).")
+		return
+	}
+	if x.Op == "regexp.matchAllNext" {
+		// String.prototype.matchAll's step: exec, then step past an empty
+		// match so the iteration ends (the replacement loop does the same).
+		b.e.matchUsed = true
+		b.e.execUsed = true
+		b.line(n + " = " + b.e.name("runtime.regexp_js") + "=>exec_legacy( p0 = " + a + " p1 = " + args[0] + " ).")
+		first := b.temp(hir.T(hir.String))
+		b.line("IF " + n + " IS BOUND.")
+		b.line("READ TABLE " + n + "->items INDEX 1 INTO " + first + ".")
+		b.line("IF strlen( " + first + " ) = 0.")
+		b.line(a + "->last_index = " + a + "->last_index + 1.")
+		b.line("ENDIF.\nENDIF.")
 		return
 	}
 	if x.Op == "string.match" {

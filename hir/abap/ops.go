@@ -56,7 +56,7 @@ var supportedOps = map[string]bool{
 	"dynamic.asObject":  true,
 	"dynamic.arrayView": true,
 	"object.get":        true, "object.hasOwn": true, "object.has": true, "xml.validate": true,
-	"regexp.exec": true, "regexp.boxMatch": true, "regexp.lastIndex": true, "regexp.setLastIndex": true,
+	"regexp.exec": true, "regexp.matchAllNext": true, "regexp.boxMatch": true, "regexp.lastIndex": true, "regexp.setLastIndex": true,
 	"string.repeat": true, "string.match": true, "array.matchIndex": true, "array.matchGroups": true,
 	"string.replaceRegex":     true,
 	"string.toLowerCase":      true,
@@ -87,8 +87,8 @@ var supportedOps = map[string]bool{
 var unsupportedOps = map[string]bool{
 	"container.readonlyClassView": true, "container.readonlyView": true,
 	"arrayLike.length":   true,
-	"number.strictIsNaN": true, "regexp.matchAllNext": true,
-	"string.parseFloat": true,
+	"number.strictIsNaN": true,
+	"string.parseFloat":  true,
 
 	// Spreading a tagged iterable (Set | array) needs a dynamic iteration ABI.
 	"dynamic.spread": true,
