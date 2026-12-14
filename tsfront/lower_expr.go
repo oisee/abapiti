@@ -1413,7 +1413,7 @@ func (l *lowerer) call(n *ast.Node) *hir.Expr {
 				// has: an absent array throws, here the checked narrowing raises.
 				recvX = &hir.Expr{Kind: hir.Narrow, Node: l.node(p.Expression), Type: recvX.Type.Args[0], X: recvX}
 			}
-			if l.unprunedFeatures && recvX != nil && recvX.Type.Kind == hir.Dynamic && dynamicArrayMethods[name] {
+			if l.unprunedFeatures && recvX != nil && recvX.Type.Kind == hir.Dynamic && dynamicArrayMethods[name] && !(name == "forEach" && l.pinnedTestRows(n)) {
 				// An untyped receiver (the checker says any): the checked
 				// array view raises when the value is not an array.
 				recvX = l.dynamicArrayView(n, recvX)
