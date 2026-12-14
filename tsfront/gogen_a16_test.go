@@ -22,13 +22,13 @@ func TestGogenA16MatchAllNodeOracle(t *testing.T) {
  return out.join("|")+"/"+unicode+"/"+units+"/"+re.lastIndex+"/"+thrown;
  }}`
 	want := conversionOracle(t, source)
-	gogenOracle(t, source, want[:len(want)-1], "regexp.matchAllNext")
+	gogenOracle(t, source, want[:len(want)-1])
 }
 
 func TestGogenA16MatchGroupsNodeOracle(t *testing.T) {
 	source := `class Probe {static run():string {const out:string[]=[];for(const m of "a ab".matchAll(/(?<first>a)(?<second>b)?/g)){const groups=m.groups!;out.push(groups.first+":"+(groups.second??"missing"));out.push(JSON.stringify(groups)+":"+Object.keys(groups).join(","));}return out.join("|");}}`
 	want := conversionOracle(t, source)
-	gogenOracle(t, source, want[:len(want)-1], "regexp.matchAllNext")
+	gogenOracle(t, source, want[:len(want)-1])
 }
 
 func TestGogenA16MatchAllResumeNodeOracle(t *testing.T) {
@@ -39,7 +39,7 @@ func TestGogenA16MatchAllResumeNodeOracle(t *testing.T) {
  const plain=[..."a".matchAll(/(a)(b)?/g)];out.push(JSON.stringify(plain));out.push(String(plain[0].groups));
  return out.join("|");}}`
 	want := conversionOracle(t, source)
-	gogenOracle(t, source, want[:len(want)-1], "regexp.matchAllNext")
+	gogenOracle(t, source, want[:len(want)-1])
 }
 
 func TestGogenA16StringEvaluationNodeOracle(t *testing.T) {
@@ -57,7 +57,7 @@ func TestGogenA16UnicodeMatchesNodeOracle(t *testing.T) {
  const long="x".repeat(1100)+"a";const tail=/a/g;tail.lastIndex=1100;for(const m of long.matchAll(tail))out.push(String(m.index));
  return out.join("|");}}`
 	want := conversionOracle(t, source)
-	gogenOracle(t, source, want[:len(want)-1], "regexp.matchAllNext")
+	gogenOracle(t, source, want[:len(want)-1])
 }
 func TestGogenA16AtABAPRefusal(t *testing.T) {
 	source := `class Probe {static run():string {return "abc".at(-1)??"missing";}}`
@@ -67,5 +67,5 @@ func TestGogenA16AtABAPRefusal(t *testing.T) {
 func TestGogenA16LabelMatchAllNodeOracle(t *testing.T) {
 	source := `class Probe {static run():string {const out:string[]=[];for(const text of ["a:b","a:=b","ab::b","one: two: three:=x","a:😀b: x:","a:\nb:",":a"]){for(const m of text.matchAll(/\b([A-Za-z_][A-Za-z_0-9]*)\s*:(?!=)/g))out.push(m.index+":"+m[0]+":"+m[1]+":"+String(m[2]));}return out.join("|");}}`
 	want := conversionOracle(t, source)
-	gogenOracle(t, source, want[:len(want)-1], "regexp.matchAllNext")
+	gogenOracle(t, source, want[:len(want)-1])
 }

@@ -2361,7 +2361,18 @@ func (b *body) runtimeOp(x *hir.Expr, n string) {
 		b.line("IF " + n + " IS BOUND.")
 		b.line("READ TABLE " + n + "->items INDEX 1 INTO " + first + ".")
 		b.line("IF strlen( " + first + " ) = 0.")
-		b.line(a + "->last_index = " + a + "->last_index + 1.")
+		// AdvanceStringIndex: with the u flag a surrogate pair is one step.
+		at := b.temp(hir.T(hir.I32))
+		text := b.temp(hir.T(hir.String))
+		b.line(text + " = " + args[0] + ".")
+		b.line(at + " = " + a + "->last_index.")
+		b.line("IF " + a + "->flags CS 'u' AND " + at + " + 1 < strlen( " + text + " ).")
+		b.line("IF " + text + "+" + at + "(1) >= cl_abap_conv_in_ce=>uccpi( 55296 ) AND " + text + "+" + at + "(1) <= cl_abap_conv_in_ce=>uccpi( 56319 ).")
+		b.line(at + " = " + at + " + 1.")
+		b.line("IF " + text + "+" + at + "(1) < cl_abap_conv_in_ce=>uccpi( 56320 ) OR " + text + "+" + at + "(1) > cl_abap_conv_in_ce=>uccpi( 57343 ).")
+		b.line(at + " = " + at + " - 1.")
+		b.line("ENDIF.\nENDIF.\nENDIF.")
+		b.line(a + "->last_index = " + at + " + 1.")
 		b.line("ENDIF.\nENDIF.")
 		return
 	}

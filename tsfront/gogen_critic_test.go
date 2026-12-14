@@ -33,8 +33,9 @@ func TestGogenBoxedSet(t *testing.T) {
 	if node := conversionOracle(t, source); node != "4:true:true:true:true:true\n" {
 		t.Fatal(node)
 	}
-	if _, err := emitABAP(t, p); err == nil || !strings.Contains(err.Error(), "probe.ts:1:") || !strings.Contains(err.Error(), "SameValueZero") {
-		t.Fatalf("expected located ABAP boxed Set refusal, got %v", err)
+	// SameValueZero over boxed keys is emitted since step 4b round 3.
+	if _, err := emitABAP(t, p); err != nil {
+		t.Fatalf("boxed Set emission: %v", err)
 	}
 }
 

@@ -108,7 +108,8 @@ export class Probe {
 `, false)
 }
 
-// ABAP has no ABI for either operation: located refusal at the call.
+// path.join has no ABAP ABI: located refusal at the call. isDeepStrictEqual
+// is emitted (deep_strict_equal.go).
 func TestGogenA29NodePlatformABAPRefusal(t *testing.T) {
 	for _, src := range []string{
 		`import {isDeepStrictEqual} from "node:util";
@@ -132,7 +133,15 @@ export class Probe { /** @returns {string} */ static run() { return path.join("a
 				t.Fatalf("lower: %s", d)
 			}
 		}
-		if _, err := emitABAP(t, prog); err == nil || !strings.Contains(err.Error(), "probe.mjs:") {
+		_, err = emitABAP(t, prog)
+		if strings.Contains(src, "isDeepStrictEqual") {
+			// Emitted in ABAP since step 4b round 3 (deep_strict_equal.go).
+			if err != nil {
+				t.Fatalf("isDeepStrictEqual emission: %v", err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "probe.mjs:") {
 			t.Fatalf("wanted located ABAP refusal, got %v", err)
 		}
 	}

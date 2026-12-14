@@ -631,6 +631,8 @@ DATA i TYPE i.
 DATA n TYPE i.
 DATA c TYPE string.
 DATA in_class TYPE abap_bool.
+DATA class_text TYPE string.
+DATA class_end TYPE i.
 DATA escaped TYPE abap_bool.
 DATA whitespace TYPE string.
 DATA dot_class TYPE string.
@@ -713,7 +715,13 @@ WHILE i < n.
         ENDIF.
       WHEN 'S'.
         IF in_class = abap_true.
-          RAISE EXCEPTION TYPE cx_sy_range_out_of_bounds.
+          " A class that also holds \s ([\s\S]) matches every character:
+          " the engine's \S with the JavaScript whitespace is the whole set.
+          " \S alone would differ on non-ASCII spaces and refuses.
+          IF class_text NS '\s'.
+            RAISE EXCEPTION TYPE cx_sy_range_out_of_bounds.
+          ENDIF.
+          CONCATENATE posix '\S' INTO posix RESPECTING BLANKS.
         ELSE.
           CONCATENATE posix '[^' whitespace ']' INTO posix RESPECTING BLANKS.
         ENDIF.
@@ -757,6 +765,16 @@ WHILE i < n.
   ELSE.
     IF c = '['.
       in_class = abap_true.
+      class_end = i + 1.
+      WHILE class_end < n.
+        IF normalized+class_end(1) = '\'.
+          class_end = class_end + 1.
+        ELSEIF normalized+class_end(1) = ']'.
+          EXIT.
+        ENDIF.
+        class_end = class_end + 1.
+      ENDWHILE.
+      class_text = substring( val = normalized off = i len = class_end - i ).
     ELSEIF c = ']'.
       in_class = abap_false.
     ENDIF.

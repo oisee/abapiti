@@ -144,9 +144,9 @@ func boxedMapTSOracle(t *testing.T, source string) {
 	if got != want {
 		t.Fatalf("Go %q Node %q", got, want)
 	}
-	_, err := emitABAP(t, p)
-	if err == nil || !strings.Contains(err.Error(), "probe.ts:") || !(strings.Contains(err.Error(), "SameValueZero") || strings.Contains(err.Error(), "map.insertions") || strings.Contains(err.Error(), "map.view")) {
-		t.Fatalf("wanted located ABAP collection refusal, got %v", err)
+	// Boxed keys use SameValueZero lookups in ABAP since step 4b round 3.
+	if _, err := emitABAP(t, p); err != nil {
+		t.Fatalf("boxed Map emission: %v", err)
 	}
 }
 

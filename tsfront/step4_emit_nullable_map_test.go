@@ -1,9 +1,6 @@
 package tsfront
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 func TestStep4EmitNullableStringMapViewNodeOracle(t *testing.T) {
 	gogenTSImplementedABAPOracle(t, `interface Item {readonly name:string;readonly parent?:string}
@@ -16,8 +13,8 @@ func TestStep4EmitNullableStringMapViewNodeOracle(t *testing.T) {
 
 func TestStep4EmitBoxedMapABAPRefusal(t *testing.T) {
 	p := lowerStatementsProbe(t, map[string]string{"probe.ts": `class Probe {static run():number{const m=new Map<string|null|undefined,number>();m.set(null,7);return m.get(null)??0;}}`}, []string{"probe.ts"})
-	_, err := emitABAP(t, p)
-	if err == nil || !strings.Contains(err.Error(), "probe.ts:") || !strings.Contains(err.Error(), "value-based SameValueZero") {
-		t.Fatalf("wanted located ABAP boxed Map refusal, got %v", err)
+	// Emitted with SameValueZero lookups since step 4b round 3.
+	if _, err := emitABAP(t, p); err != nil {
+		t.Fatalf("boxed Map emission: %v", err)
 	}
 }

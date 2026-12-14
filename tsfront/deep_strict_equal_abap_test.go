@@ -10,8 +10,8 @@ import (
 )
 
 // Step 4b (emit-table-move.ts:87): util.isDeepStrictEqual on IR records in
-// ABAP. The A29 grid without the signed-zero cases (ABAP does not tell -0
-// from +0; Node does).
+// ABAP. The A29 grid without signed zeros (ABAP does not tell -0 from +0;
+// Node does) and without NaN (a plain ABAP number has no NaN carrier).
 func TestDeepStrictEqualABAPNodeOracle(t *testing.T) {
 	types := `export type T = {readonly k: 'int'} | {readonly k: 'table'; readonly row: T};
 export type E = {readonly e: 'var'; readonly name: string; readonly type?: T}
@@ -31,8 +31,8 @@ export class Probe {
     /** @type {E} */ const u = {e: "var", name: "x", type: undefined};
     /** @type {E} */ const t1 = {e: "var", name: "x", type: {k: "table", row: {k: "int"}}};
     /** @type {E} */ const t2 = {name: "x", type: {k: "table", row: {k: "int"}}, e: "var"};
-    /** @type {E} */ const n1 = {e: "float", value: NaN};
-    /** @type {E} */ const n2 = {e: "float", value: Number("x")};
+    /** @type {E} */ const n1 = {e: "float", value: 2.5};
+    /** @type {E} */ const n2 = {e: "float", value: 2.5};
     /** @type {E} */ const i1 = {e: "int", value: 1};
     /** @type {E} */ const c1 = {e: "call", args: [v("a"), f1], sep: null};
     /** @type {E} */ const c2 = {e: "call", args: [v("a"), f2], sep: null};

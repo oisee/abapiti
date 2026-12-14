@@ -27,7 +27,7 @@ interface Constant {readonly value?: LiteralValue;}
 function show(x:number):string {return isNaN(x)?"NaN":String(x);}
 class Probe {static run():string {
  const cs:Constant[]=[{value:" 0x10 "},{value:7},{},{value:{a:"1"}},{value:""},{value:"1e3"},{value:"x"}];
- return cs.map((c:Constant):string=>show(Number(c.value))).join(",");}}`, "16,7,NaN,NaN,0,1000,NaN", "dynamic.toNumber"},
+ return cs.map((c:Constant):string=>show(Number(c.value))).join(",");}}`, "16,7,NaN,NaN,0,1000,NaN", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := conversionOracle(t, `"use strict";`+tc.source); got != tc.want+"\n" {

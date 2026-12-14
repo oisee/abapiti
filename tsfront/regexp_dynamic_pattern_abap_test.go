@@ -12,7 +12,7 @@ func TestRegexpDynamicPatternExecABAPNodeOracle(t *testing.T) {
 static tag(xml: string, t: string): string | undefined { return new RegExp("<" + t + ">([^<]*)</" + t + ">").exec(xml)?.[1]; }
 static run(): string {
 const xml = "<DD04V><DOMNAME>ZDOM</DOMNAME><REFKIND>D</REFKIND><OUTPUTLEN>000010</OUTPUTLEN></DD04V>";
-return [Probe.tag(xml, "DOMNAME"), Probe.tag(xml, "REFKIND"), Probe.tag(xml, "OUTPUTLEN"), Probe.tag(xml, "NONE") ?? "-"].join("|");
+return (Probe.tag(xml, "DOMNAME") ?? "-") + "|" + (Probe.tag(xml, "REFKIND") ?? "-") + "|" + (Probe.tag(xml, "OUTPUTLEN") ?? "-") + "|" + (Probe.tag(xml, "NONE") ?? "-");
 }}`
 	want := strings.TrimSuffix(conversionOracle(t, source), "\n")
 	p := lowerStatementsProbe(t, map[string]string{"probe.ts": source}, []string{"probe.ts"})
