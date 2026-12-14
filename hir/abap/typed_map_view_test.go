@@ -99,3 +99,28 @@ func checkViewLocals(t *testing.T, source string) {
 		seen[match[1]] = true
 	}
 }
+
+// A reference-keyed Map view deletes by index after a key read: OSGo has no
+// reference comparison in DELETE ... WHERE (step 4b, after the `then` stop).
+func TestMapReferenceKeyViewDelete(t *testing.T) {
+	a, b, key := hir.Ref("A"), hir.Ref("B"), hir.Ref(hir.RootObject)
+	from, to := hir.T(hir.OrderedMap, key, a), hir.T(hir.OrderedMap, key, b)
+	m := method("drop", boolean, ret(rt("map.delete", rt("map.view", local("input", from), to), boolean, local("key", key))))
+	m.Static = true
+	m.Params = []hir.Param{{Name: "input", Type: from}, {Name: "key", Type: key}}
+	p := &hir.Program{Classes: []*hir.Class{{Name: "A", Structural: true, Fields: []hir.Field{{Name: "name", Type: str}}}, {Name: "B", Structural: true, Fields: []hir.Field{{Name: "name", Type: str}}}, {Name: "Probe", Methods: []*hir.Method{m}}}}
+	files, err := emitABAP(t, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out string
+	for _, s := range files {
+		if strings.Contains(s, "view_source->remove(") {
+			out += s
+		}
+	}
+	if out == "" || regexp.MustCompile(`DELETE entries WHERE k = `).MatchString(out) {
+		t.Fatal("reference-keyed map view deletes through DELETE ... WHERE\n" + out)
+	}
+	u3Want(t, out, "DELETE entries INDEX sy-tabix.", "view_source->remove(")
+}

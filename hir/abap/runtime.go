@@ -211,6 +211,11 @@ func (e *emitter) runtime(t hir.Type) {
 			deleteCode := "DELETE TABLE entries WITH TABLE KEY by_k COMPONENTS k = p0.\nresult = xsdbool( sy-subrc = 0 ).\n"
 			if e.typedMapViews() {
 				deleteCode = "DELETE entries WHERE k = p0.\nresult = xsdbool( sy-subrc = 0 ).\n"
+				if secondary == "" {
+					// OSGo compiles no reference comparison in DELETE ... WHERE
+					// (gogen converts the operand to a string); take the Set's path.
+					deleteCode = "READ TABLE entries WITH KEY k = p0 TRANSPORTING NO FIELDS.\nIF sy-subrc = 0.\nDELETE entries INDEX sy-tabix.\nresult = abap_true.\nENDIF.\n"
+				}
 			}
 			method("delete", deleteCode)
 			line("METHODS clear.")
