@@ -1413,6 +1413,11 @@ func (l *lowerer) call(n *ast.Node) *hir.Expr {
 				// has: an absent array throws, here the checked narrowing raises.
 				recvX = &hir.Expr{Kind: hir.Narrow, Node: l.node(p.Expression), Type: recvX.Type.Args[0], X: recvX}
 			}
+			if l.unprunedFeatures && recvX != nil && recvX.Type.Kind == hir.Dynamic && dynamicArrayMethods[name] {
+				// An untyped receiver (the checker says any): the checked
+				// array view raises when the value is not an array.
+				recvX = l.dynamicArrayView(n, recvX)
+			}
 			if recvX != nil && recvX.Type.Kind == hir.Array {
 				if x, ok := l.hofCall(n, name, recvX, n.Arguments()); ok {
 					return x
@@ -1710,6 +1715,11 @@ func (l *lowerer) call(n *ast.Node) *hir.Expr {
 				if m := l.unionMethods(hir.Ref(c.Name))[name]; m != nil && len(m.Params) == 0 {
 					return l.rtOp("dynamic.call0", l.coerce(recv, hir.T(hir.Dynamic)), hir.T(hir.Dynamic), hir.L(hir.T(hir.String), name))
 				}
+			}
+		}
+		if x == nil && !handled && l.unprunedFeatures && recv.Type.Kind == hir.Dynamic && dynamicArrayMethods[name] {
+			if y, ok := l.dynamicArrayMethodCall(n, name, recv); ok {
+				return y
 			}
 		}
 		if x == nil && !handled {
