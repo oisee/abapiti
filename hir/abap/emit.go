@@ -2334,6 +2334,10 @@ func (b *body) runtimeOp(x *hir.Expr, n string) {
 		b.line(n + " = " + b.e.name("runtime.regexp_js") + "=>exec_legacy( p0 = " + a + " p1 = " + args[0] + " ).")
 		return
 	}
+	if x.Op == "util.isDeepStrictEqual" {
+		b.line(n + " = " + b.e.deepStrictRuntime() + "=>equal( a = " + a + " b = " + args[0] + " ).")
+		return
+	}
 	if x.Op == "dynamic.toNumber" {
 		// Number(value) for primitives: null 0, booleans 1/0, strings by
 		// StringToNumber. NaN, the non-finite numbers and objects have no

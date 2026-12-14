@@ -46,8 +46,14 @@ func (e *emitter) regexpDynamicRuntime(name string) {
 	code.WriteString(`WHEN OTHERS.
 IF flags = 'g'.
   FIND PCRE '\A&[1-9][0-9]*\z' IN pattern.
+  IF sy-subrc <> 0.
+    FIND PCRE @PLAIN@ IN pattern.
+  ENDIF.
 ELSEIF flags = '' OR flags = 'i'.
   FIND PCRE '\A\^[A-Za-z0-9_|()?]+\$?\z' IN pattern.
+  IF sy-subrc <> 0 AND flags = ''.
+    FIND PCRE @PLAIN@ IN pattern.
+  ENDIF.
 ELSE.
   sy-subrc = 4.
 ENDIF.
@@ -85,7 +91,11 @@ ENDIF.
 	if long.Len() > 0 {
 		longEnd = "ENDIF.\n"
 	}
-	text = strings.Replace(text, "ENDMETHOD.\nMETHOD test.", strings.Replace(code.String(), "@LONG_END@", longEnd, 1)+"ENDMETHOD.\nMETHOD test.", 1)
+	// A runtime pattern of plain characters, bracket classes over them,
+	// groups and single quantifiers (new RegExp("<" + tag + ">([^<]*)</" +
+	// tag + ">") in frontend.mjs) means the same in PCRE as in JavaScript.
+	plain := `'\A(?:(?:[A-Za-z0-9_<>/=:;,#%&@!~ -]|\[\^?[A-Za-z0-9_<>/=:;,#%&@!~ -]+\]|\))[*+?]?|\((?:\?[:=!])?)+\z'`
+	text = strings.Replace(text, "ENDMETHOD.\nMETHOD test.", strings.ReplaceAll(strings.Replace(code.String(), "@LONG_END@", longEnd, 1), "@PLAIN@", plain)+"ENDMETHOD.\nMETHOD test.", 1)
 	trap := e.name("runtime.regex_error")
 	text = strings.ReplaceAll(text, "@REGEX_ERROR@", trap)
 	text = strings.Replace(text, "RAISE EXCEPTION TYPE cx_sy_range_out_of_bounds.", "RAISE EXCEPTION TYPE "+trap+" EXPORTING pattern = pattern flags = flags.", 1)

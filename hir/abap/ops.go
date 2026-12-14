@@ -56,7 +56,7 @@ var supportedOps = map[string]bool{
 	"dynamic.asObject":  true,
 	"dynamic.arrayView": true,
 	"object.get":        true, "object.hasOwn": true, "object.has": true, "xml.validate": true,
-	"regexp.exec": true, "regexp.matchAllNext": true, "dynamic.toNumber": true, "regexp.boxMatch": true, "regexp.lastIndex": true, "regexp.setLastIndex": true,
+	"regexp.exec": true, "regexp.matchAllNext": true, "dynamic.toNumber": true, "util.isDeepStrictEqual": true, "regexp.boxMatch": true, "regexp.lastIndex": true, "regexp.setLastIndex": true,
 	"string.repeat": true, "string.match": true, "array.matchIndex": true, "array.matchGroups": true,
 	"string.replaceRegex":     true,
 	"string.toLowerCase":      true,
