@@ -1677,6 +1677,17 @@ func (b *body) expr(x *hir.Expr) string {
 			// A dynamic class-value operand: walk the descriptor chain.
 			cv := b.expr(x.Y)
 			d := b.temp(hir.T(hir.ClassValue))
+			if x.X.Type.Kind == hir.Dynamic {
+				// A boxed value: only a reference to a described instance has a
+				// class chain; primitives and object graphs are not instances.
+				dyn := e.name("runtime.dynamic")
+				ref := b.rawTemp("REF TO " + e.name("runtime.described"))
+				b.line("CLEAR " + ref + ".")
+				b.line("IF " + a + " IS BOUND AND " + a + "->tag = " + dyn + "=>tag_ref AND " + a + "->oval IS INSTANCE OF " + e.name("runtime.described") + ".")
+				b.line(ref + " ?= " + a + "->oval.")
+				b.line("ENDIF.")
+				a = ref
+			}
 			b.line("IF " + a + " IS BOUND.")
 			if x.X.Type.Name == hir.RootObject {
 				ref := b.rawTemp("REF TO " + e.name("runtime.described"))
