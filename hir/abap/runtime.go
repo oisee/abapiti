@@ -34,6 +34,7 @@ func (e *emitter) runtime(t hir.Type) {
 			s = e.typedMapMethod(t, n, s)
 			s = e.referenceMapMethod(t, n, s)
 		}
+		s = e.sameValueZeroMethod(t, n, s)
 		impl.WriteString("METHOD " + n + ".\n" + s + "ENDMETHOD.\n")
 	}
 	switch t.Kind {
@@ -185,6 +186,10 @@ func (e *emitter) runtime(t hir.Type) {
 		}
 		line("TYPES entries_type TYPE STANDARD TABLE OF entry WITH DEFAULT KEY" + secondary + ".")
 		line("DATA entries TYPE entries_type.")
+		if def, body := e.sameValueZeroDefinition(t, key); def != "" {
+			line(strings.TrimSuffix(def, "\n"))
+			impl.WriteString(body)
+		}
 		insertion := ""
 		if t.Kind == hir.OrderedMap && e.usesReviewedOp("map.insertions") {
 			line("DATA inserts TYPE i.")

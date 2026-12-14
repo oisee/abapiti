@@ -29,7 +29,7 @@ func TestABAPTestGapCountsSyntheticOccurrences(t *testing.T) {
 	gap := MeasureABAPTestGap(lowering)
 	// U3/U4/C/F2 admit string, numeric, host, collection and weak operations.
 	// The two synthetic parseFloat sites and nonfinite literal remain refused.
-	wantCatalogue := []string{"arrayLike.length", "clock.epochMilliseconds", "container.readonlyClassView", "container.readonlyView", "dynamic.spread", "dynamic.toNumber", "fs.readText", "fs.readdirEntries", "fs.readdirNames", "json.stringifyReplacer", "number.strictIsNaN", "path.join", "regexp.matchAllNext", "string.parseFloat", "util.isDeepStrictEqual"}
+	wantCatalogue := []string{"arrayLike.length", "clock.epochMilliseconds", "container.readonlyClassView", "container.readonlyView", "dynamic.spread", "fs.readText", "fs.readdirEntries", "fs.readdirNames", "json.stringifyReplacer", "number.strictIsNaN", "path.join", "string.parseFloat", "util.isDeepStrictEqual"}
 	if !slices.Equal(gap.UnsupportedCatalogue, wantCatalogue) || len(gap.Runtime) != 1 || gap.Runtime[0].Sites != 2 || gap.NonfiniteLiteralSites != 1 {
 		t.Fatalf("lost synthetic occurrences or ABAP limits: %+v", gap)
 	}

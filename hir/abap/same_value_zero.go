@@ -1,0 +1,64 @@
+package abap
+
+import (
+	"strings"
+
+	"github.com/oisee/abapiti/hir"
+)
+
+// boxedKey reports a Map key or Set element whose ABAP carrier is a box:
+// a dynamic value or an optional scalar. Two boxes holding the same value
+// must name one entry (SameValueZero), not two by reference identity.
+func boxedKey(t hir.Type) bool {
+	if t.Kind != hir.OrderedMap && t.Kind != hir.OrderedSet || len(t.Args) == 0 {
+		return false
+	}
+	k := t.Args[0]
+	return k.Kind == hir.Dynamic || k.Kind == hir.Optional && len(k.Args) == 1 && !k.Args[0].IsRef()
+}
+
+// sameValueZeroDefinition declares canon: the key of the entry that holds a
+// SameValueZero-equal key, else the argument itself. Primitives compare by
+// value (NaN equals NaN, -0 equals 0, undefined equals undefined), and
+// references, object graphs and arrays by identity.
+func (e *emitter) sameValueZeroDefinition(t hir.Type, key string) (string, string) {
+	if !boxedKey(t) {
+		return "", ""
+	}
+	def := "METHODS canon IMPORTING p0 TYPE " + key + " RETURNING VALUE(result) TYPE " + key + ".\n"
+	k := t.Args[0]
+	var body strings.Builder
+	body.WriteString("METHOD canon.\nDATA row TYPE entry.\nresult = p0.\nLOOP AT entries INTO row.\nIF row-k = p0.\nresult = row-k.\nRETURN.\nENDIF.\n")
+	if k.Kind == hir.Dynamic {
+		d := e.name("runtime.dynamic")
+		body.WriteString("IF row-k IS BOUND AND p0 IS BOUND AND row-k->tag = p0->tag.\n")
+		body.WriteString("IF p0->strict_equals( row-k ) = abap_true OR p0->tag = " + d + "=>tag_number AND p0->number_special = 1 AND row-k->number_special = 1.\n")
+		body.WriteString("result = row-k.\nRETURN.\nENDIF.\nENDIF.\n")
+	} else {
+		body.WriteString("IF ( row-k IS NOT BOUND OR row-k->has = abap_false ) AND ( p0 IS NOT BOUND OR p0->has = abap_false ).\nresult = row-k.\nRETURN.\nENDIF.\n")
+		same := "row-k->value = p0->value"
+		if n := k.Args[0].Kind; n == hir.Number || n == hir.I64 || n == hir.I32 {
+			same = "( row-k->number_special <> 0 OR p0->number_special <> 0 ) AND row-k->number_special = p0->number_special OR row-k->number_special = 0 AND p0->number_special = 0 AND row-k->value = p0->value"
+		}
+		body.WriteString("IF row-k IS BOUND AND row-k->has = abap_true AND p0 IS BOUND AND p0->has = abap_true.\nIF " + same + ".\nresult = row-k.\nRETURN.\nENDIF.\nENDIF.\n")
+	}
+	body.WriteString("ENDLOOP.\nENDMETHOD.\n")
+	return def, body.String()
+}
+
+// sameValueZeroMethod looks the key up through canon in the methods that
+// find an entry by key. A new entry keeps the caller's box.
+func (e *emitter) sameValueZeroMethod(t hir.Type, n, s string) string {
+	if !boxedKey(t) {
+		return s
+	}
+	switch n {
+	case "has", "add", "set", "get", "delete":
+	default:
+		return s
+	}
+	if !strings.Contains(s, "WITH KEY k = p0") {
+		return s
+	}
+	return "DATA svz_key TYPE " + e.typ(t.Args[0]) + ".\nsvz_key = canon( p0 ).\n" + strings.ReplaceAll(s, "WITH KEY k = p0", "WITH KEY k = svz_key")
+}

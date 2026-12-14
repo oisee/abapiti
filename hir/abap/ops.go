@@ -56,7 +56,7 @@ var supportedOps = map[string]bool{
 	"dynamic.asObject":  true,
 	"dynamic.arrayView": true,
 	"object.get":        true, "object.hasOwn": true, "object.has": true, "xml.validate": true,
-	"regexp.exec": true, "regexp.matchAllNext": true, "regexp.boxMatch": true, "regexp.lastIndex": true, "regexp.setLastIndex": true,
+	"regexp.exec": true, "regexp.matchAllNext": true, "dynamic.toNumber": true, "regexp.boxMatch": true, "regexp.lastIndex": true, "regexp.setLastIndex": true,
 	"string.repeat": true, "string.match": true, "array.matchIndex": true, "array.matchGroups": true,
 	"string.replaceRegex":     true,
 	"string.toLowerCase":      true,
@@ -92,8 +92,6 @@ var unsupportedOps = map[string]bool{
 
 	// Spreading a tagged iterable (Set | array) needs a dynamic iteration ABI.
 	"dynamic.spread": true,
-	// Number(boxed) needs the dynamic ToPrimitive ABI; ABAP refuses at the call.
-	"dynamic.toNumber": true,
 	// JSON.stringify replacer callbacks need a per-property callback ABI.
 	"json.stringifyReplacer": true,
 }

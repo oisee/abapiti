@@ -1395,14 +1395,7 @@ func (b *body) expr(x *hir.Expr) string {
 			b.line("ENDIF.")
 		}
 	case hir.New:
-		if t.Kind == hir.OrderedMap && len(t.Args) == 2 && t.Args[0].Kind == hir.Dynamic {
-			e.refuse(fmt.Errorf("node %d (%s): ABAP boxed Map allocation requires value-based SameValueZero", x.ID, x.Source))
-			return n
-		}
-		if t.Kind == hir.OrderedSet && len(t.Args) == 1 && (t.Args[0].Kind == hir.Optional || t.Args[0].Kind == hir.Dynamic) {
-			e.refuse(fmt.Errorf("node %d (%s): ABAP boxed Set requires value-based SameValueZero", x.ID, x.Source))
-			return n
-		}
+
 		if t.Kind == hir.Array {
 			b.line("CREATE OBJECT " + n + ".")
 			if len(x.Args) == 1 {
@@ -1422,10 +1415,13 @@ func (b *body) expr(x *hir.Expr) string {
 		}
 		if t.Kind == hir.RegExp {
 			e.regexpUsed = true
-			if raw, ok := x.Args[0].Value.(string); x.Args[0].Kind == hir.Lit && ok && regexHasClassComplement(raw) {
+			js := regexNeedsJS(x) || e.execUsed && regexMayHaveState(x)
+			// A complemented shorthand inside a class ([\s\S]) has no POSIX
+			// bracket form; the JavaScript engine path takes it, the legacy
+			// path refuses.
+			if raw, ok := x.Args[0].Value.(string); !js && x.Args[0].Kind == hir.Lit && ok && regexHasClassComplement(raw) {
 				e.refuse(fmt.Errorf("node %d (%s): JavaScript regexp %q: \\S inside a character class is not expressible on the legacy POSIX path", x.ID, x.Source, raw))
 			}
-			js := regexNeedsJS(x) || e.execUsed && regexMayHaveState(x)
 			original := b.value(x.Args[0], hir.T(hir.String))
 			pattern, reject := original, ""
 			if raw, ok := x.Args[0].Value.(string); !js && x.Args[0].Kind == hir.Lit && ok {
@@ -2197,10 +2193,6 @@ func (b *body) runtimeOp(x *hir.Expr, n string) {
 		copy.Op = base
 		x = &copy
 	}
-	if x.Op == "map.set" && x.X.Type.Args[0].Kind == hir.Dynamic && !b.e.typedMapViews() {
-		b.e.refuse(fmt.Errorf("node %d (%s): ABAP boxed Map writes require value-based SameValueZero", x.ID, x.Source))
-		return
-	}
 	if b.typedContainerView(x, n) {
 		return
 	}
@@ -2220,10 +2212,6 @@ func (b *body) runtimeOp(x *hir.Expr, n string) {
 		return
 	}
 	if b.u3CollectionRuntime(x, n) {
-		return
-	}
-	if x.Op != "set.iterationValues" && x.X != nil && x.X.Type.Kind == hir.OrderedSet && len(x.X.Type.Args) == 1 && (x.X.Type.Args[0].Kind == hir.Optional || x.X.Type.Args[0].Kind == hir.Dynamic) {
-		b.e.refuse(fmt.Errorf("node %d (%s): ABAP boxed Set requires value-based SameValueZero", x.ID, x.Source))
 		return
 	}
 
@@ -2344,6 +2332,19 @@ func (b *body) runtimeOp(x *hir.Expr, n string) {
 		b.e.matchUsed = true
 		b.e.execUsed = true
 		b.line(n + " = " + b.e.name("runtime.regexp_js") + "=>exec_legacy( p0 = " + a + " p1 = " + args[0] + " ).")
+		return
+	}
+	if x.Op == "dynamic.toNumber" {
+		// Number(value) for primitives: null 0, booleans 1/0, strings by
+		// StringToNumber. NaN, the non-finite numbers and objects have no
+		// carrier in a plain number here, so they raise instead.
+		d := b.e.name("runtime.dynamic")
+		b.line("IF " + a + " IS NOT BOUND.\nRAISE EXCEPTION TYPE cx_sy_conversion_no_number.\nENDIF.")
+		b.line("CASE " + a + "->tag.\nWHEN " + d + "=>tag_null.\n" + n + " = 0.")
+		b.line("WHEN " + d + "=>tag_string.\n" + n + " = " + b.e.stringOpsRuntime() + "=>to_number( " + a + "->sval ).")
+		b.line("WHEN " + d + "=>tag_boolean.\nIF " + a + "->bval = abap_true.\n" + n + " = 1.\nELSE.\n" + n + " = 0.\nENDIF.")
+		b.line("WHEN " + d + "=>tag_number.\nIF " + a + "->number_special <> 0.\nRAISE EXCEPTION TYPE cx_sy_conversion_no_number.\nENDIF.\n" + n + " = " + a + "->nval.")
+		b.line("WHEN OTHERS.\nRAISE EXCEPTION TYPE cx_sy_conversion_no_number.\nENDCASE.")
 		return
 	}
 	if x.Op == "regexp.matchAllNext" {
@@ -3128,7 +3129,14 @@ func (b *body) runtimeOp(x *hir.Expr, n string) {
 		return
 	}
 	if x.Op == "map.delete" {
-		if x.X.Type.Args[0].IsRef() {
+		if boxedKey(x.X.Type) {
+			// SameValueZero: the entry whose key equals the argument's value.
+			key := b.rawTemp(b.e.typ(x.X.Type.Args[0]))
+			b.line(key + " = " + a + "->canon( " + args[0] + " ).")
+			b.line("READ TABLE " + a + "->entries TRANSPORTING NO FIELDS WITH KEY k = " + key + ".")
+			b.line(n + " = xsdbool( sy-subrc = 0 ).")
+			b.line("IF sy-subrc = 0.\nDELETE " + a + "->entries INDEX sy-tabix.\nENDIF.")
+		} else if x.X.Type.Args[0].IsRef() {
 			// Reference identity is a table key; avoid WHERE's scalar conversion.
 			b.line("READ TABLE " + a + "->entries TRANSPORTING NO FIELDS WITH KEY k = " + args[0] + ".")
 			b.line(n + " = xsdbool( sy-subrc = 0 ).")

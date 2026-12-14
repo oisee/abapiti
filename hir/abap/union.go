@@ -750,5 +750,12 @@ func unionKeyed(x *hir.Expr) bool {
 	if x.X == nil || x.X.Type.Kind != hir.OrderedMap && x.X.Type.Kind != hir.OrderedSet || len(x.X.Type.Args) == 0 {
 		return false
 	}
-	return mentionsUnion(x.X.Type.Args[0])
+	// Only a key that is itself a union reference is refused. A container of
+	// union references (sink-locals.ts keys its Maps by statement arrays) is
+	// an ordinary runtime object compared by identity, as in JavaScript.
+	k := x.X.Type.Args[0]
+	if k.Kind == hir.Optional && len(k.Args) == 1 {
+		k = k.Args[0]
+	}
+	return k.Kind == hir.UnionRef
 }
