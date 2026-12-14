@@ -54,6 +54,43 @@ view ABI must cover this carrier, or the emitter must keep the value typed.
 The run passed `frontend-inventory.mjs:12` (interface property lookup) and
 stopped before `frontend-inventory.mjs:63` (`result?.then`), the next known gap.
 
+## Resumed 2026-12-14
+
+Branch `fix/step4b-view-storage` (base `integ/step4b` `81436fe9`), gate on i10
+with gogen at OSG `81498dd1` and OSGo pin `0171e92b`. Every gate run: emit
+about 309 s, `step4b-traps` 11 reached (0/13 unknown), 326 unreached,
+unattributable 0; OSG frontend 0 diagnostics; `go build` passes in about 238 s.
+
+Stops fixed:
+
+10. `dynamic.get: reference does not implement view storage` (A). A Go stack
+    of the run showed `result?.then` in `observeParse`
+    (`frontend-inventory.mjs:63`) on the abaplint `Registry`, a nominal
+    instance without view storage. The doc's earlier path through
+    `frontend-cache-diagnostics.mjs` was a misreading: its `z_member_cache`
+    is the `cacheDiagnostic` function, never called. Now a literal
+    `dynamic.get` key that no storage-less class or interface declares and
+    no prototype answers reads undefined on a described program instance;
+    declared keys and classes with dropped fields still refuse
+    (`dynamic_absent_keys.go`, `d643058f`, `c36ad21d`, `882c85c6`).
+11. `NOT_COMPILED` in the Map runtime's `delete`: `DELETE entries WHERE k = p0`
+    with a reference key; gogen lowers the WHERE operand through a string
+    conversion (G gap in OSG's `whereOf`). Worked around in abapiti (A):
+    reference-keyed typed Map views delete by index after a key read, like
+    the Set runtime (`f8882eae`).
+
+The run now lasts 64 s (1.07 GB) instead of 0.55 s.
+
+## First open stop (2026-12-14)
+
+`UNCAUGHT_EXCEPTION` of a reached lowering trap:
+`unsupported-call tools/gogen/frontend-provenance.mjs:94:28: method filter on
+dynamic is not lowered` (and `:111:17`, `some` on dynamic). Array methods on a
+receiver whose type was lost (`file.getStatements()`,
+`getAttributes().getStatic()`). Class A (lower array methods on dynamic
+receivers) unless gogen's JSDoc can keep these typed (G). `step4b-traps`
+counted it among the 326 unreached, so its reachability needs a look too.
+
 ## Not done
 
 - TS-HA output changes on purpose in this branch (initializer chunks, native
