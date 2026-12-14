@@ -57,7 +57,7 @@ stopped before `frontend-inventory.mjs:63` (`result?.then`), the next known gap.
 ## Resumed 2026-12-14
 
 Branch `fix/step4b-view-storage` (base `integ/step4b` `81436fe9`), gate on i10
-with gogen at OSG `81498dd1` and OSGo pin `0171e92b`. Every gate run: emit
+with gogen at OSG `81498dd1` and OSGo pin `0171e92b`. Gate runs through stop 11: emit
 about 309 s, `step4b-traps` 11 reached (0/13 unknown), 326 unreached,
 unattributable 0; OSG frontend 0 diagnostics; `go build` passes in about 238 s.
 
@@ -81,15 +81,42 @@ Stops fixed:
 
 The run now lasts 64 s (1.07 GB) instead of 0.55 s.
 
+12. Reached lowering trap `method filter/some on dynamic is not lowered`
+    (`frontend-provenance.mjs:94/111`) (A): the higher-order array methods
+    (filter, some, every, map, forEach, find, findIndex, flatMap) and
+    findLast on a receiver the checker types any go through the checked
+    `dynamic.arrayView`; a non-array raises at the call site. Names String
+    shares (slice, concat, includes, indexOf) keep the checked string path;
+    join over dynamic elements and reduce stay refused (`01e0db23`,
+    `48de7d6f`).
+13. `NOT_COMPILED`: `instanceof` against a class value called classOf on the
+    dynamic box (`token.getStart() instanceof abaplint.VirtualPosition`) (A).
+    A boxed value walks the chain only for a reference to a described
+    instance (`ad6e56b5`).
+14. Reached trap in the synthesized `regexp.stringIterator`:
+    `regexp.matchAllNext` had no ABAP emitter (`emit-table-move.ts:73`) (A).
+    Exec, then step past an empty match (`cd4fb4fc`).
+
+Reachability: `frontend-provenance.mjs:90` was in `reached-traps.tsv` (40
+hits), so the earlier note that `step4b-traps` counted it unreached was wrong.
+The `matchAllNext` site was one of the "unknown" sites (no V8 coverage for a
+synthesized class); those are now listed in `unknown-traps.tsv` (`e4ef0d44`).
+
+The run now lasts 69 s (1.05 GB); traps 10 reached (0/12 unknown), 324
+unreached.
+
 ## First open stop (2026-12-14)
 
-`UNCAUGHT_EXCEPTION` of a reached lowering trap:
-`unsupported-call tools/gogen/frontend-provenance.mjs:94:28: method filter on
-dynamic is not lowered` (and `:111:17`, `some` on dynamic). Array methods on a
-receiver whose type was lost (`file.getStatements()`,
-`getAttributes().getStatic()`). Class A (lower array methods on dynamic
-receivers) unless gogen's JSDoc can keep these typed (G). `step4b-traps`
-counted it among the 326 unreached, so its reachability needs a look too.
+Reached lowering trap `tools/gogen/frontend.mjs:884:181` (`classIr`): "ABAP
+boxed Set requires value-based SameValueZero" at `frontend.mjs:1132`
+(`new Set([...sig.params.map((p) => p.name), sig.returning?.name].filter(Boolean))`)
+and `:1136` (`known.has(vname)`). Class A: a Set over `string | undefined`
+(the `filter(Boolean)` does not narrow) is boxed and needs value equality;
+either narrow `filter(Boolean)` to `string[]` or give boxed Sets
+SameValueZero over primitives. It is the first of the 10 reached traps; the
+others (boxed Set/Map allocations, `dynamic.toNumber`, union-reference Map
+keys in `sink-locals.ts`, `util.isDeepStrictEqual`, a `\S` class in a POSIX
+regexp) follow.
 
 ## Not done
 
