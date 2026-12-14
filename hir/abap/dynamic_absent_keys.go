@@ -39,7 +39,21 @@ func (e *emitter) absentDynamicKeys() []string {
 	for _, k := range prototypeKeys {
 		present[k] = true
 	}
+	// Instances of a class with view storage never reach this answer (their
+	// storage answers), so only the slots of the other classes count.
+	storage := "INTERFACES " + e.name("view.storage") + "."
+	stored := func(c *hir.Class) bool {
+		for ; c != nil; c = e.classBy(c.Super) {
+			if strings.Contains(e.files[e.name(c.Name)+".clas.abap"], storage) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, c := range e.p.Classes {
+		if stored(c) {
+			continue
+		}
 		for _, f := range c.Fields {
 			present[f.Name] = true
 		}
@@ -50,11 +64,6 @@ func (e *emitter) absentDynamicKeys() []string {
 	for _, i := range e.p.Interfaces {
 		for _, m := range i.Methods {
 			present[m.Name] = true
-		}
-		for _, m := range i.StructuralMembers {
-			for _, f := range m.Fields {
-				present[f.Name] = true
-			}
 		}
 	}
 	var out []string

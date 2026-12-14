@@ -29,10 +29,16 @@ func TestDynamicGetAbsentKeyOnNominalReference(t *testing.T) {
 		static(method("remove", boolean, ret(rt("dynamic.delete", obj(), boolean, hir.L(str, "files"))))),
 		static(method("isRegistry", boolean, ret(&hir.Expr{Kind: hir.InstanceOf, X: newObj(hir.Ref("Registry")), Y: &hir.Expr{Kind: hir.ClassOf, Owner: "Registry", Type: hir.T(hir.ClassValue)}, Type: boolean}))),
 	}}
-	p := &hir.Program{Classes: []*hir.Class{registry, probe}}
+	// A structural shape with a `then` slot (sqlscript-types.ts has one) answers
+	// through its own view storage and does not make the key present.
+	caseNode := &hir.Class{Name: "CaseNode", Structural: true, Fields: []hir.Field{{Name: "then", Type: str}}}
+	p := &hir.Program{Classes: []*hir.Class{registry, caseNode, probe}}
 	files, names, err := emitABAPNamed(t, p)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(files[names.Get("CaseNode")+".clas.abap"], "INTERFACES "+names.Get("view.storage")+".") {
+		t.Fatal("structural shape lacks view storage")
 	}
 	dynamic := files[names.Get("runtime.dynamic")+".clas.abap"]
 	if !strings.Contains(dynamic, "WHEN `then`.") {
