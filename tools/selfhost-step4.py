@@ -315,7 +315,11 @@ def write_traps(out, rows, unknown_a, unknown_g):
     guards = [r for r in rows if r.get('Kind') == 'guard' and r['hits']]
     reached = [r for r in certain if r['hits']]
     unreached = sum(1 for r in certain if r['hits'] == 0)
-    for name, selected in (('reached-traps.tsv', reached), ('reached-guards.tsv', guards)):
+    # Sites without coverage evidence (synthesized runtime classes such as
+    # regexp.stringIterator, unmapped owners) are only counted as unknown;
+    # list them too, since a run can reach them.
+    unknown = [r for r in certain if r['hits'] is None]
+    for name, selected in (('reached-traps.tsv', reached), ('reached-guards.tsv', guards), ('unknown-traps.tsv', unknown)):
         with (out / name).open('w') as f:
             f.write('location\tkind: message\thits\troot-or-cascade\tmethod\tevidence\n')
             for r in selected:
