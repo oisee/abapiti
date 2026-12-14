@@ -25,6 +25,7 @@ type emitter struct {
 	classIndex      map[string]*hir.Class
 	descendantIndex map[string][]*hir.Class
 	liveClasses     map[string]bool
+	dynamicGetKeys  map[string]bool
 	arrayViews      bool
 	recordDelete    bool
 	numberExprs     map[*hir.Expr]bool
@@ -315,6 +316,7 @@ func emitNamed(p *hir.Program, refusals *[]error, assertionOwners map[string]boo
 	}
 	e.resolveNativeDeleteDeclarations()
 	e.resolveInterfaceArrayIdentity()
+	e.dynamicAbsentKeys()
 	for file, src := range e.files {
 		out, err := Format(src)
 		if err != nil {
@@ -481,6 +483,7 @@ func (e *emitter) scanUsage() {
 			return
 		}
 		e.walkStmt(x.Stmt, walk)
+		e.collectDynamicGetKey(x)
 		if x.Kind == hir.RuntimeOp && x.Op == "dynamic.get" && len(x.Args) == 1 && x.Args[0].Kind == hir.Lit && (x.Args[0].Value == "constructor" || x.Args[0].Value == "name") {
 			need = true
 			e.constructorGet = true
