@@ -31,6 +31,18 @@ const sizes = (String(m.size) + "," + String(m.get(NaN)) + "," + String(m.get(0)
 const gone = m.delete(NaN);
 return (String(sizes) + "|" + String(gone) + "," + String(m.has(NaN)) + "," + String(m.size));
 }}`},
+		// Step 4b: the same native writes in a program that also views a
+		// string-key Map as Map<any, V> (map.view) were refused.
+		{"dynamic-map-beside-view", `class Probe {static vals(): any[] { return [1, NaN, 0, "1", null]; }
+static count(m: Map<any, number>, k: any): number { return m.get(k) ?? -1; }
+static run():string {
+const named = new Map<string, number>([["a", 1], ["b", 2]]);
+const m = new Map<any, number>();
+Probe.vals().forEach((x, i) => m.set(x, i));
+m.set(NaN, 10);
+m.set(-0, 11);
+return (String(Probe.count(named, "b")) + "," + String(Probe.count(named, "z")) + "|" + String(m.size) + "," + String(Probe.count(m, NaN)) + "," + String(Probe.count(m, 0)) + "," + String(Probe.count(m, null)) + "," + String(Probe.count(m, "1")));
+}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := strings.TrimSuffix(conversionOracle(t, tc.source), "\n")

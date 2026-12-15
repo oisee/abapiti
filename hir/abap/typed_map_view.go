@@ -107,11 +107,9 @@ func (e *emitter) typedMapMethod(t hir.Type, method, code string) string {
 	default:
 		return code
 	}
+	// A native write over boxed keys finds its entry through canon
+	// (SameValueZero, same_value_zero.go), like get, has and delete.
 	b.mapLine("RETURN.\nENDIF.")
-	if method == "set" && t.Args[0].Kind == hir.Dynamic {
-		b.line("RAISE EXCEPTION TYPE " + e.name("view.refusal") + " EXPORTING reason = `boxed Map writes require value-based SameValueZero`.")
-		code = ""
-	}
 	return strings.ReplaceAll(b.constantDeclarations()+b.code.String(), "range_", "map_view_range_") + code
 }
 
