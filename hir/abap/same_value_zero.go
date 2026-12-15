@@ -22,14 +22,18 @@ func boxedKey(t hir.Type) bool {
 // value (NaN equals NaN, -0 equals 0, undefined equals undefined), and
 // references, object graphs and arrays by identity.
 func (e *emitter) sameValueZeroDefinition(t hir.Type, key string) (string, string) {
-	if !boxedKey(t) {
+	if !e.canonKey(t) {
 		return "", ""
 	}
 	def := "METHODS canon IMPORTING p0 TYPE " + key + " RETURNING VALUE(result) TYPE " + key + ".\n"
 	k := t.Args[0]
 	var body strings.Builder
 	body.WriteString("METHOD canon.\nDATA row TYPE entry.\nresult = p0.\nLOOP AT entries INTO row.\nIF row-k = p0.\nresult = row-k.\nRETURN.\nENDIF.\n")
-	if k.Kind == hir.Dynamic {
+	if e.liveKey(t) {
+		// Two views of one record are one JavaScript object.
+		source := e.name("view.source")
+		body.WriteString("IF row-k IS BOUND AND p0 IS BOUND AND row-k->" + source + " IS BOUND AND row-k->" + source + " = p0->" + source + ".\nresult = row-k.\nRETURN.\nENDIF.\n")
+	} else if k.Kind == hir.Dynamic {
 		d := e.name("runtime.dynamic")
 		body.WriteString("IF row-k IS BOUND AND p0 IS BOUND AND row-k->tag = p0->tag.\n")
 		body.WriteString("IF p0->strict_equals( row-k ) = abap_true OR p0->tag = " + d + "=>tag_number AND p0->number_special = 1 AND row-k->number_special = 1.\n")
@@ -49,7 +53,7 @@ func (e *emitter) sameValueZeroDefinition(t hir.Type, key string) (string, strin
 // sameValueZeroMethod looks the key up through canon in the methods that
 // find an entry by key. A new entry keeps the caller's box.
 func (e *emitter) sameValueZeroMethod(t hir.Type, n, s string) string {
-	if !boxedKey(t) {
+	if !e.canonKey(t) {
 		return s
 	}
 	switch n {
@@ -62,3 +66,21 @@ func (e *emitter) sameValueZeroMethod(t hir.Type, n, s string) string {
 	}
 	return "DATA svz_key TYPE " + e.typ(t.Args[0]) + ".\nsvz_key = canon( p0 ).\n" + strings.ReplaceAll(s, "WITH KEY k = p0", "WITH KEY k = svz_key")
 }
+
+// liveKey reports a Map key or Set element of a live view class: a record
+// read through a view is a new ABAP object per read (emit-go.mjs:1006-1012,
+// Set<Local> over m.locals), but one JavaScript object, so entries match by
+// the view's source graph.
+func (e *emitter) liveKey(t hir.Type) bool {
+	if t.Kind != hir.OrderedMap && t.Kind != hir.OrderedSet || len(t.Args) == 0 || t.Args[0].Kind != hir.ClassRef {
+		return false
+	}
+	for c := e.classBy(t.Args[0].Name); c != nil; c = e.classBy(c.Super) {
+		if e.liveClasses[c.Name] {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *emitter) canonKey(t hir.Type) bool { return boxedKey(t) || e.liveKey(t) }

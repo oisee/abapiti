@@ -3139,7 +3139,7 @@ func (b *body) runtimeOp(x *hir.Expr, n string) {
 		return
 	}
 	if x.Op == "map.delete" {
-		if boxedKey(x.X.Type) {
+		if b.e.canonKey(x.X.Type) {
 			// SameValueZero: the entry whose key equals the argument's value.
 			key := b.rawTemp(b.e.typ(x.X.Type.Args[0]))
 			b.line(key + " = " + a + "->canon( " + args[0] + " ).")
