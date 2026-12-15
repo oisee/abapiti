@@ -1,6 +1,6 @@
 # Self-hosting step 4b: gogen as ABAP on OSGo
 
-**Status: paused on 2026-10-22.** Work moved to step 3 speed (the ADT checker on
+**Status (2026-12-15): gogen.go on OSGo is byte-identical to the Node reference (r1215k); finals not yet run.** Earlier: paused on 2026-10-22. Work moved to step 3 speed (the ADT checker on
 OSGo uses TS-HG, abaplint compiled to Go, as a library). This branch keeps
 everything 4b reached; nothing here is merged into `selfhost`.
 
@@ -187,20 +187,58 @@ How the stops were located: copy the run's `go` tree, make `abap.Cast` print
 `view.refusal` for a refusal), `go build ./cmd/step4b`, and rerun the binary
 the way `step4b-run.sh` does.
 
-## First open stop (2026-12-15, r1215g at `c879c26a`)
+## Round 5 (2026-12-15)
 
-`UNCAUGHT_EXCEPTION CX_SY_RANGE_OUT_OF_BOUNDS`. A stack (constructor of
-`CX_SY_RANGE_OUT_OF_BOUNDS` printing `debug.Stack()`) places it in
-`localConstantDeclarations` (`emit-local-constants.ts:27`, called from
-`emit-go.mjs:357`): `helpers.js` on `helpers: ConstantDeclarationHelpers |
-JsDeclarations`. The emitted code boxes the helpers object and passes it to
-the structural union view's `convert`, whose `decode` raises `view.refusal`
-(converted to the range error); the helpers object is the nominal instance of
-the `{type: goType, literal: constLiteral}` literal, not structural storage.
-Probably class A: a union reference that already holds a nominal member
-instance should be read directly (`js` absent reads undefined), not
-re-decoded from storage. Not yet confirmed which of the decode's refusals
-fires (nominal storage is the likely one).
+Gate runs r1215h onward. Tests as in round 4 (OSG against Node, each
+checked failing without its fix on OSG).
+
+23. `CX_SY_RANGE_OUT_OF_BOUNDS` in `localConstantDeclarations`
+    (`emit-local-constants.ts:27`, `helpers.js`) (A). `emit-go.mjs:357` passes
+    the literal `{type, literal}` as `ConstantDeclarationHelpers |
+    JsDeclarations`; the union view's `decode` re-proved the layout from
+    storage and refused it with "value is outside structural union members"
+    (function-typed slots have no layout proof; confirmed by tracing the
+    refusals), which `convert` turns into the range error. A reference to an
+    instance that already implements the view's type is now taken as that
+    member (whole-union and member views) (`bfd236c9`,
+    `union_literal_instance_abap_test.go`).
+24. Located trap `emit-go.mjs:563:25: ABAP record string conversion requires
+    primitive dynamic storage` (A): `[...program.rtti.structs].sort()` sorts
+    `[name, components[]]` pairs by their default ToString. `record_string`
+    on the dynamic class joins arrays with `,` (null, undefined and holes give
+    "") and gives `[object Object]` for records (`c6959ac7`,
+    `default_sort_record_array_abap_test.go`).
+
+**r1215i: gogen.go written** (rc 0, run 111 s, 1.58 GB): 751,314 bytes,
+sha256 `cae48eeb…` against the reference `b9064878…` (751,159 bytes). The
+only differences: three unused locals declared twice, at method level and in
+the block they were sunk into (`li_t100_message` in
+`CL_MESSAGE_HELPER=>GET_LATEST_T100_EXCEPTION`, first at line 2118, `ls_ref`,
+`ls_view`), and the `//line zz_generated.go:N` comments after them.
+
+25. Double declaration of sunk locals (A): `emit-go.mjs:1006-1012` drops the
+    sunk locals with `m.locals.filter((l) => !sunk.has(l))` over a
+    `Set<Local>`. The locals are records read through live views, and each
+    element read created a new view object, so `has` never matched. Map keys
+    and Set elements of a live view class now find their entry through
+    `canon`, which also matches two views of one source graph (`005f3e2b`,
+    `b76831cc`, `live_view_identity_set_abap_test.go`). r1215j still showed
+    the duplicates: gogen's frontend stores FrontendLocal objects and the
+    emitter reads them as Local, so each element read wraps the stored object
+    in a fresh reference box; `canon` also matches views whose sources box
+    the same object (`d24595d0`, `live_view_identity_frontend_abap_test.go`).
+
+## Result (2026-12-15, r1215k at `d24595d0`)
+
+**gogen.go written on OSGo is byte-identical to the Node reference**:
+sha256 `b90648781967b2cf3eaa4787f6dc9d41618682c26d18092e7608db18cfff5261`,
+751,159 bytes, `cmp` equal. Traps 0 reached (0/12 unknown), 323 unreached;
+emit-abap 332 s; OSG frontend 5,694 objects, 0 diagnostics, 244 s; `go build`
+246 s; run rc 0 in 110 s, 1.54 GB.
+
+Next (not run yet, they share i10 memory with the gate): the TS-HA and TS-HG
+finals and M1/M2 on this branch head, before any part is merged into
+`selfhost`.
 
 ## Not done
 
