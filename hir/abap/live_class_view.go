@@ -292,6 +292,15 @@ func (b *body) liveUnbox(n, d string, t hir.Type) {
 	case hir.OrderedMap, hir.OrderedSet:
 		v := b.rawTemp("REF TO object")
 		b.line(v + " = " + d + "->as_ref( ).")
+		if t.Kind == hir.OrderedMap && e.typedMapViews() {
+			// A record built with one Map type and read through a view that
+			// declares another (Map<string, FrontendConstant> read as
+			// Map<string, Constant>, emit-go.mjs:346) is viewed, not cast:
+			// each value is unboxed to the view's type when read.
+			cls := refClass(e.typ(t))
+			b.line("IF " + v + " IS NOT BOUND OR " + v + " IS INSTANCE OF " + cls + ".\n" + n + " ?= " + v + ".\nELSEIF " + v + " IS INSTANCE OF " + e.typedMapProtocol() + ".\nCREATE OBJECT " + n + ".\n" + n + "->view_source ?= " + v + ".\n" + n + "->view_box = " + d + ".\nELSE.\n" + n + " ?= " + v + ".\nENDIF.")
+			return
+		}
 		b.line(n + " ?= " + v + ".")
 	default:
 		b.line("RAISE EXCEPTION TYPE " + e.name("view.refusal") + " EXPORTING reason = `live_class_view.go: liveUnbox: slot has no exact unbox ABI`.")
