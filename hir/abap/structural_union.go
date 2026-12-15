@@ -50,6 +50,17 @@ func (e *emitter) structuralUnionProjection(t hir.Type, member string) string {
 	d, refusal := e.name("runtime.dynamic"), e.name("view.refusal")
 	b := &body{e: e, m: &hir.Method{Result: result}, locals: map[string]string{}}
 	b.line("IF p0 IS NOT BOUND.\nRAISE EXCEPTION TYPE " + refusal + " EXPORTING reason = `structural union requires a record`.\nENDIF.")
+	// A reference to an instance that already implements the view (an
+	// object-literal member class: emit-go.mjs:357 passes {type, literal} as
+	// ConstantDeclarationHelpers | JsDeclarations) is that member; its layout
+	// is not re-proved from storage (function slots have no layout proof).
+	native := "IF p0->tag = " + d + "=>tag_ref AND p0->oval IS BOUND AND p0->oval IS INSTANCE OF " + refClass(e.typ(result)) + ".\n"
+	if member != "" {
+		// validate returns the checked box; decode below takes the instance.
+		b.line(native + "result = p0.\nRETURN.\nENDIF.")
+	} else {
+		b.line(native + "result ?= p0->oval.\nRETURN.\nENDIF.")
+	}
 	adapter := b.rawTemp("REF TO " + e.name("view.storage"))
 	b.line("IF p0->tag <> " + d + "=>tag_object.\nIF p0->tag <> " + d + "=>tag_ref.\nRAISE EXCEPTION TYPE " + refusal + " EXPORTING reason = `structural union requires object storage`.\nENDIF.\n" + castOrRaise(adapter, "p0->oval", e.name("view.storage"), "RAISE EXCEPTION TYPE "+refusal+" EXPORTING reason = `structural union refuses nominal storage`.") + "\nIF " + adapter + "->structural( ) <> abap_true.\nRAISE EXCEPTION TYPE " + refusal + " EXPORTING reason = `structural union refuses nominal storage`.\nENDIF.\nENDIF.")
 	for _, m := range members {
@@ -85,6 +96,7 @@ func (e *emitter) structuralUnionProjection(t hir.Type, member string) string {
 		implementation += method("validate", b)
 		decode := &body{e: e, m: &hir.Method{Result: result}, locals: map[string]string{}}
 		checked := decode.temp(hir.T(hir.Dynamic))
+		decode.line("IF p0 IS BOUND.\n" + native + "result ?= p0->oval.\nRETURN.\nENDIF.\nENDIF.")
 		decode.line(checked + " = validate( p0 ).")
 		decode.liveView(&hir.Expr{Type: result}, "result", checked, true)
 		decode.line("result->" + e.name("view.guardSlot") + " = NEW " + name + "( ).")
