@@ -54,6 +54,7 @@ METHOD quote.
 DATA pos TYPE i.
 DATA start TYPE i.
 DATA len TYPE i.
+DATA run TYPE i.
 DATA code TYPE i.
 DATA next TYPE i.
 DATA ch TYPE string.
@@ -107,7 +108,8 @@ shift = shift DIV 16.
 ENDDO.
 ENDCASE.
 IF pos > start.
-piece = p0+start(pos - start).
+run = pos - start.
+piece = p0+start(run).
 APPEND piece TO parts.
 ENDIF.
 APPEND escaped TO parts.
@@ -115,7 +117,8 @@ pos = pos + 1.
 start = pos.
 ENDWHILE.
 IF len > start.
-piece = p0+start(len - start).
+run = len - start.
+piece = p0+start(run).
 APPEND piece TO parts.
 ENDIF.
 APPEND `"` TO parts.
