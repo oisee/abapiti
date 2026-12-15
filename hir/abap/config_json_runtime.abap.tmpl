@@ -48,7 +48,12 @@ result = result + highint * 256.
 ENDIF.
 ENDMETHOD.
 METHOD quote.
+* Characters that need no escape are copied as runs and every piece goes to
+* a table joined once: appending per character copied the whole result each
+* time, quadratic in the string length (a 6 MB string never finished).
 DATA pos TYPE i.
+DATA start TYPE i.
+DATA len TYPE i.
 DATA code TYPE i.
 DATA next TYPE i.
 DATA ch TYPE string.
@@ -57,11 +62,26 @@ DATA escaped TYPE string.
 DATA digit TYPE i.
 DATA shift TYPE i.
 DATA tail TYPE string.
-result = `"`.
-WHILE pos < strlen( p0 ).
+DATA piece TYPE string.
+DATA parts TYPE string_table.
+len = strlen( p0 ).
+APPEND `"` TO parts.
+WHILE pos < len.
 ch = p0+pos(1).
 code = code_unit( ch ).
+IF code >= 32 AND code <> 34 AND code <> 92 AND ( code < 55296 OR code > 57343 ).
 pos = pos + 1.
+CONTINUE.
+ENDIF.
+IF code >= 55296 AND code <= 56319 AND pos + 1 < len.
+next = pos + 1.
+tail = p0+next(1).
+next = code_unit( tail ).
+IF next >= 56320 AND next <= 57343.
+pos = pos + 2.
+CONTINUE.
+ENDIF.
+ENDIF.
 CASE code.
 WHEN 34.
 escaped = `\"`.
@@ -78,16 +98,6 @@ escaped = `\f`.
 WHEN 13.
 escaped = `\r`.
 WHEN OTHERS.
-IF code >= 55296 AND code <= 56319 AND pos < strlen( p0 ).
-tail = p0+pos(1).
-next = code_unit( tail ).
-IF next >= 56320 AND next <= 57343.
-CONCATENATE result ch tail INTO result RESPECTING BLANKS.
-pos = pos + 1.
-CONTINUE.
-ENDIF.
-ENDIF.
-IF code < 32 OR ( code >= 55296 AND code <= 57343 ).
 escaped = `\u`.
 shift = 4096.
 DO 4 TIMES.
@@ -95,13 +105,21 @@ digit = code DIV shift MOD 16.
 CONCATENATE escaped hex+digit(1) INTO escaped.
 shift = shift DIV 16.
 ENDDO.
-ELSE.
-escaped = ch.
-ENDIF.
 ENDCASE.
-CONCATENATE result escaped INTO result RESPECTING BLANKS.
+IF pos > start.
+piece = p0+start(pos - start).
+APPEND piece TO parts.
+ENDIF.
+APPEND escaped TO parts.
+pos = pos + 1.
+start = pos.
 ENDWHILE.
-CONCATENATE result `"` INTO result.
+IF len > start.
+piece = p0+start(len - start).
+APPEND piece TO parts.
+ENDIF.
+APPEND `"` TO parts.
+CONCATENATE LINES OF parts INTO result RESPECTING BLANKS.
 ENDMETHOD.
 METHOD odd_decimal.
 DATA text TYPE string.
