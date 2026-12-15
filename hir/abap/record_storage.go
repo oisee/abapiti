@@ -139,7 +139,9 @@ func (b *body) erasedPropertyLookup(x *hir.Expr, n, a, key string) {
 		native := b.rawTemp("REF TO object")
 		b.line("IF " + d + " IS BOUND AND " + d + "->tag = " + e.name("runtime.dynamic") + "=>tag_ref.\n" + native + " = " + d + "->oval.\nIF " + native + " IS NOT INSTANCE OF " + e.name("view.storage") + ".\nRAISE EXCEPTION TYPE " + trap + " EXPORTING reason = `object lookup lacks structural storage`.\nENDIF.\n" + adapter + " ?= " + native + ".\n" + d + " = " + adapter + "->source( ).\nENDIF.")
 	}
-	b.line("IF " + d + " IS NOT BOUND.\nIF " + adapter + "->structural( ) <> abap_true AND " + a + " IS NOT INSTANCE OF " + e.name("runtime.arraymark") + ".\nRAISE EXCEPTION TYPE " + trap + " EXPORTING reason = `object lookup refuses nominal storage`.\nENDIF.\n" + present + " = " + adapter + "->has( " + key + " ).\nELSE.\nIF " + d + "->tag <> " + e.name("runtime.dynamic") + "=>tag_object AND " + d + "->tag <> " + e.name("runtime.dynamic") + "=>tag_array.\nRAISE EXCEPTION TYPE " + trap + " EXPORTING reason = `object lookup requires structural object or array`.\nENDIF.\n" + present + " = " + d + "->has( " + key + " ).\nENDIF.")
+	// The adapter is the storage object itself: the receiver, or the object
+	// a reference box holds. Only that object carries the array marker.
+	b.line("IF " + d + " IS NOT BOUND.\nIF " + adapter + "->structural( ) <> abap_true AND " + adapter + " IS NOT INSTANCE OF " + e.name("runtime.arraymark") + ".\nRAISE EXCEPTION TYPE " + trap + " EXPORTING reason = `object lookup refuses nominal storage`.\nENDIF.\n" + present + " = " + adapter + "->has( " + key + " ).\nELSE.\nIF " + d + "->tag <> " + e.name("runtime.dynamic") + "=>tag_object AND " + d + "->tag <> " + e.name("runtime.dynamic") + "=>tag_array.\nRAISE EXCEPTION TYPE " + trap + " EXPORTING reason = `object lookup requires structural object or array`.\nENDIF.\n" + present + " = " + d + "->has( " + key + " ).\nENDIF.")
 	clauses := []string{}
 	for _, v := range []string{"constructor", "__proto__", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "toString", "valueOf", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"} {
 		clauses = append(clauses, key+" = `"+v+"`")
@@ -149,7 +151,7 @@ func (b *body) erasedPropertyLookup(x *hir.Expr, n, a, key string) {
 	for _, v := range []string{"at", "concat", "copyWithin", "fill", "find", "findIndex", "findLast", "findLastIndex", "lastIndexOf", "pop", "push", "reverse", "shift", "unshift", "slice", "sort", "splice", "includes", "indexOf", "join", "keys", "entries", "values", "forEach", "filter", "flat", "flatMap", "map", "every", "some", "reduce", "reduceRight", "toReversed", "toSorted", "toSpliced", "with"} {
 		arrayClauses = append(arrayClauses, key+" = `"+v+"`")
 	}
-	b.line("IF ( " + d + " IS BOUND AND " + d + "->tag = " + e.name("runtime.dynamic") + "=>tag_array ) OR " + a + " IS INSTANCE OF " + e.name("runtime.arraymark") + ".\nIF " + strings.Join(arrayClauses, " OR ") + ".\n" + inherited + " = abap_true.\nENDIF.\nENDIF.")
+	b.line("IF ( " + d + " IS BOUND AND " + d + "->tag = " + e.name("runtime.dynamic") + "=>tag_array ) OR " + a + " IS INSTANCE OF " + e.name("runtime.arraymark") + " OR " + adapter + " IS INSTANCE OF " + e.name("runtime.arraymark") + ".\nIF " + strings.Join(arrayClauses, " OR ") + ".\n" + inherited + " = abap_true.\nENDIF.\nENDIF.")
 	if x.Op == "object.get" {
 		b.line("CLEAR " + n + ".\nIF " + present + " = abap_true.\nIF " + d + " IS BOUND.\n" + n + " = " + d + "->get( " + key + " ).\nELSE.\n" + n + " = " + adapter + "->get( " + key + " ).\nENDIF.\nELSEIF " + inherited + " = abap_true.\nRAISE EXCEPTION TYPE " + trap + " EXPORTING reason = `erased prototype reads remain unsupported`.\nENDIF.")
 	} else if x.Op == "object.has" {
