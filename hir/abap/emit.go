@@ -1715,6 +1715,14 @@ func (b *body) expr(x *hir.Expr) string {
 		e.descriptors = true
 		b.line(n + " = " + e.descriptorOf(x.Owner) + ".")
 	case hir.Cast:
+		// A narrowing that is widened straight back is the identity in
+		// JavaScript. A type predicate's false branch narrows unsoundly
+		// (isExpr(n, Source) false still admits an ExpressionNode), so the
+		// checked inner cast would refuse a value the outer type admits.
+		if inner := x.X; inner != nil && inner.Kind == hir.Cast && inner.X != nil && inner.X.Type.Equal(t) && inner.X.Type.Kind == hir.InterfaceRef && inner.Type.Kind == hir.InterfaceRef {
+			b.line(n + " = " + b.expr(inner.X) + ".")
+			break
+		}
 		a := b.expr(x.X)
 		if converted, ok := b.admitInterface(a, x.X.Type, t); ok {
 			b.line(n + " = " + converted + ".")
