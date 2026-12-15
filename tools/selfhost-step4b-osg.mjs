@@ -14,22 +14,27 @@
 // OSD_DATASET_WRITE must cover the stdout path (and any other host writes).
 // Input assembly and build flags come from osg-harness-input.mjs, shared with
 // tools/abaplint-tests-osg.mjs so the two cannot drift.
-// Usage: selfhost-step4b-osg.mjs [--build [--main]] [--snapshot FILE --stdout FILE] ABAP-SRC OUT OSG
-import {mkdirSync, writeFileSync} from 'node:fs';
+// --from-go FILE (step 4c, with --build) skips the OSG frontend and builds the
+// binary from Go that gogen already wrote (FILE: emitGo output, the program's
+// own or Node's), through the same exception adapter and main; ABAP-SRC is
+// then only named in timing.json.
+// Usage: selfhost-step4b-osg.mjs [--build [--main] [--from-go FILE]] [--snapshot FILE --stdout FILE] ABAP-SRC OUT OSG
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {performance} from 'node:perf_hooks';
 import {parseArgs} from 'node:util';
+import {adaptExceptionDiagnostics} from './osg-exception-diagnostics.mjs';
 import {osgNodeHeap, osgPinnedCheckout, osgInputFolders, osgFixtureObjects, osgCompileClosure, osgRefusals, osgEmitGo, osgRelease, osgBuildSettings, osgBuildArgs, osgTimedBuild, osgCopyRuntime} from './osg-harness-input.mjs';
 
 osgNodeHeap();
 const {values, positionals} = parseArgs({options: {
   build: {type: 'boolean'}, main: {type: 'boolean'},
-  snapshot: {type: 'string'}, stdout: {type: 'string'},
+  snapshot: {type: 'string'}, stdout: {type: 'string'}, 'from-go': {type: 'string'},
 }, allowPositionals: true});
-const build = values.build, entry = values.main;
-if (positionals.length !== 3 || entry && !build || !entry && (values.snapshot || values.stdout)) {
-  throw new Error('usage: selfhost-step4b-osg.mjs [--build [--main]] [--snapshot FILE --stdout FILE] ABAP-SRC OUT OSG');
+const build = values.build, entry = values.main, fromGo = values['from-go'] && resolve(values['from-go']);
+if (positionals.length !== 3 || entry && !build || fromGo && !build || !entry && (values.snapshot || values.stdout)) {
+  throw new Error('usage: selfhost-step4b-osg.mjs [--build [--main] [--from-go FILE]] [--snapshot FILE --stdout FILE] ABAP-SRC OUT OSG');
 }
 const [input, out, osg] = positionals.map(p => resolve(p));
 const snapshot = resolve(values.snapshot ?? join(out, 'fs-snapshot.json'));
@@ -39,9 +44,7 @@ if (out.startsWith(osg + '/')) throw new Error('OUT must be outside the OSG chec
 mkdirSync(out, {recursive: true});
 const tool = (name) => import(pathToFileURL(join(osg, 'tools/gogen', name)));
 const settings = osgBuildSettings();
-const {folders, skip} = await osgInputFolders({tool, home: osg, fixture: input});
-const {objects} = osgFixtureObjects(input);
-const timing = {};
+const timing = fromGo ? {fromGo} : {};
 const entryMain = `package main
 import("fmt";"os";"reflect";"regexp";"runtime";"strings";"osg/gogen/abap")
 func hostLocation() string {
@@ -158,21 +161,25 @@ func main(){
  ZCL_ABAPITI_MAIN_RUN(session)
 }
 `;
-let started = performance.now();
-const closure = await osgCompileClosure({tool, folders, skip, objects});
-timing.frontendMs = Math.round(performance.now() - started);
-const refusals = {objects: objects.length, classes: closure.program.classes.length, ...osgRefusals(closure.program)};
-writeFileSync(join(out, 'osg-refusals.json'), JSON.stringify(refusals, null, 1) + '\n');
-console.log(`osg-frontend: ${objects.length} objects, ${closure.program.classes.length} classes, ${(closure.program.diagnostics ?? []).length} diagnostics, ${refusals.missing.length} missing, ${refusals.stubs.length} stubs, ${timing.frontendMs} ms`);
+let started = performance.now(), closure = null;
+if (!fromGo) {
+  const {folders, skip} = await osgInputFolders({tool, home: osg, fixture: input});
+  const {objects} = osgFixtureObjects(input);
+  closure = await osgCompileClosure({tool, folders, skip, objects});
+  timing.frontendMs = Math.round(performance.now() - started);
+  const refusals = {objects: objects.length, classes: closure.program.classes.length, ...osgRefusals(closure.program)};
+  writeFileSync(join(out, 'osg-refusals.json'), JSON.stringify(refusals, null, 1) + '\n');
+  console.log(`osg-frontend: ${objects.length} objects, ${closure.program.classes.length} classes, ${(closure.program.diagnostics ?? []).length} diagnostics, ${refusals.missing.length} missing, ${refusals.stubs.length} stubs, ${timing.frontendMs} ms`);
+}
 if (build) {
   const go = join(out, 'go'), cmd = join(go, 'cmd', 'step4b');
   osgCopyRuntime(osg, go);
   mkdirSync(cmd, {recursive: true});
   started = performance.now();
-  writeFileSync(join(cmd, 'zz_generated.go'), await osgEmitGo({tool, program: closure.program}));
+  writeFileSync(join(cmd, 'zz_generated.go'), fromGo ? adaptExceptionDiagnostics(readFileSync(fromGo, 'utf8')) : await osgEmitGo({tool, program: closure.program}));
   writeFileSync(join(cmd, 'main.go'), entry ? entryMain : 'package main\nfunc main(){}\n');
   timing.emitMs = Math.round(performance.now() - started);
-  osgRelease(closure);
+  if (closure) osgRelease(closure);
   started = performance.now();
   const {build: result, buildPeakRSSKiB} = osgTimedBuild({go, out, cmdName: 'step4b', args: osgBuildArgs('step4b', settings), binary: join(out, 'step4b-osg')});
   timing.goBuildMs = Math.round(performance.now() - started);
