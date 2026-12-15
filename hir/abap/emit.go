@@ -209,13 +209,13 @@ func emitNamed(p *hir.Program, refusals *[]error, assertionOwners map[string]boo
 			e.arrayViews = true
 			mapViews = true
 		}
-		if x.Kind == hir.RuntimeOp && (x.Op == "dynamic.keys" || x.Op == "dynamic.values") {
+		if x.Kind == hir.RuntimeOp && (x.Op == "dynamic.keys" || x.Op == "dynamic.values" || x.Op == "util.isDeepStrictEqual") {
 			e.ownKeysUsed = true
 		}
 		if x.Kind == hir.RuntimeOp && x.Op == "dynamic.delete" {
 			e.recordDelete = true
 		}
-		if x.Kind == hir.RuntimeOp && (x.Op == "dynamic.keys" || x.Op == "dynamic.values" || x.Op == "dynamic.arrayView" || x.Op == "dynamic.asRef" && x.Type.Kind == hir.Array || x.Op == "dynamic.asObject" || x.Op == "dynamic.classView" || x.Op == "dynamic.delete" || strings.HasPrefix(x.Op, "lsp.") || strings.HasPrefix(x.Op, "object.") && x.X != nil && (x.X.Type.Name == hir.RootObject || x.X.Type.Kind == hir.InterfaceRef)) {
+		if x.Kind == hir.RuntimeOp && (x.Op == "dynamic.keys" || x.Op == "dynamic.values" || x.Op == "util.isDeepStrictEqual" || x.Op == "dynamic.arrayView" || x.Op == "dynamic.asRef" && x.Type.Kind == hir.Array || x.Op == "dynamic.asObject" || x.Op == "dynamic.classView" || x.Op == "dynamic.delete" || strings.HasPrefix(x.Op, "lsp.") || strings.HasPrefix(x.Op, "object.") && x.X != nil && (x.X.Type.Name == hir.RootObject || x.X.Type.Kind == hir.InterfaceRef)) {
 			e.arrayViews = true
 		}
 		findStorage(x.X)
@@ -488,7 +488,7 @@ func (e *emitter) scanUsage() {
 			need = true
 			e.constructorGet = true
 		}
-		if x.Kind == hir.RuntimeOp && (x.Op == "dynamic.keys" || x.Op == "dynamic.values") {
+		if x.Kind == hir.RuntimeOp && (x.Op == "dynamic.keys" || x.Op == "dynamic.values" || x.Op == "util.isDeepStrictEqual") {
 			e.ownKeysUsed = true
 		}
 		scanType(x.Type)

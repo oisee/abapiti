@@ -3,6 +3,7 @@ package abap
 import (
 	"github.com/oisee/abapiti/hir"
 	"github.com/oisee/abapiti/hir/jsregex"
+	"strings"
 )
 
 // Go's checked runtime admits TranslateSubset in addition to Reviewed. Certify
@@ -32,6 +33,8 @@ func (e *emitter) regexpLiteralTable() map[string][2]string {
 			if _, exists := table[key]; ok && flagsOK && !exists {
 				if translated, accepted := jsregex.TranslateSubset(pattern, flags); accepted {
 					table[key] = [2]string{translated, ""}
+				} else if translated, accepted := abapExtendedSubset(pattern, flags); accepted {
+					table[key] = [2]string{translated, ""}
 				}
 			}
 		}
@@ -52,4 +55,19 @@ func (e *emitter) regexpLiteralTable() map[string][2]string {
 		}
 	}
 	return table
+}
+
+// abapExtendedSubset admits the literals Go's iterator and extended
+// grammars certify (lazy repeats, [\s\S], control escapes in classes, as in
+// sink-locals.ts's binding scanner). Their dotAll atom is spelled [\s\S],
+// which the PCRE engines behind ABAP all read the same way.
+func abapExtendedSubset(pattern, flags string) (string, bool) {
+	translated, ok := jsregex.TranslateIteratorSubset(pattern, flags)
+	if !ok {
+		translated, ok = jsregex.TranslateExtendedSubset(pattern, flags)
+	}
+	if !ok {
+		return "", false
+	}
+	return strings.ReplaceAll(translated, "(?s:.)", `[\s\S]`), true
 }

@@ -94,7 +94,8 @@ ENDIF.
 	// A runtime pattern of plain characters, bracket classes over them,
 	// groups and single quantifiers (new RegExp("<" + tag + ">([^<]*)</" +
 	// tag + ">") in frontend.mjs) means the same in PCRE as in JavaScript.
-	plain := `'\A(?:(?:[A-Za-z0-9_<>/=:;,#%&@!~ -]|\[\^?[A-Za-z0-9_<>/=:;,#%&@!~ -]+\]|\))[*+?]?|\((?:\?[:=!])?)+\z'`
+	// exec_legacy hands over the source form, so a slash arrives as \/.
+	plain := `'\A(?:(?:[A-Za-z0-9_<>/=:;,#%&@!~ -]|\\/|\[\^?(?:[A-Za-z0-9_<>/=:;,#%&@!~ -]|\\/)+\]|\))[*+?]?|\((?:\?[:=!])?)+\z'`
 	text = strings.Replace(text, "ENDMETHOD.\nMETHOD test.", strings.ReplaceAll(strings.Replace(code.String(), "@LONG_END@", longEnd, 1), "@PLAIN@", plain)+"ENDMETHOD.\nMETHOD test.", 1)
 	trap := e.name("runtime.regex_error")
 	text = strings.ReplaceAll(text, "@REGEX_ERROR@", trap)
