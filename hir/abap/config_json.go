@@ -232,7 +232,9 @@ ENDMETHOD.
 				line("IF p0->has = abap_true.\nresult = %s.\nENDIF.", call(t.Args[0], "p0->value"))
 			}
 		case hir.Array:
-			line("enter( p0 ).\nDATA item TYPE %s.\nDATA text TYPE string.\nDATA comma TYPE string.\nDATA idx TYPE i.\nresult = `[`.", e.typ(t.Args[0]))
+			// Pieces are joined once: appending each element to result copied the
+			// whole result per element, quadratic in the output (step 4c).
+			line("enter( p0 ).\nDATA item TYPE %s.\nDATA text TYPE string.\nDATA comma TYPE string.\nDATA idx TYPE i.\nDATA parts TYPE string_table.\nAPPEND `[` TO parts.", e.typ(t.Args[0]))
 			line("p0->dense( ).")
 			line("WHILE idx < lines( p0->items ).\nidx = idx + 1.")
 			if t.Args[0].IsRef() || t.Args[0].Kind == hir.Optional {
@@ -247,7 +249,7 @@ ENDMETHOD.
 			} else {
 				line("text = %s.", call(t.Args[0], "item"))
 			}
-			line("IF text IS INITIAL.\ntext = `null`.\nENDIF.\nCONCATENATE result comma text INTO result RESPECTING BLANKS.\ncomma = `,`.\nENDWHILE.\nCONCATENATE result `]` INTO result.\nleave( p0 ).")
+			line("IF text IS INITIAL.\ntext = `null`.\nENDIF.\nIF comma IS NOT INITIAL.\nAPPEND comma TO parts.\nENDIF.\nAPPEND text TO parts.\ncomma = `,`.\nENDWHILE.\nAPPEND `]` TO parts.\nCONCATENATE LINES OF parts INTO result RESPECTING BLANKS.\nleave( p0 ).")
 		case hir.OrderedMap:
 			if subset {
 				fail() // HIR map storage alone cannot distinguish a record from ES Map.
@@ -479,12 +481,12 @@ ENDMETHOD.
 			// A union reference is its payload object: write it as a reference.
 			line("DATA boxed TYPE REF TO %s.\nDATA native TYPE REF TO object.\nnative = p0.\nCREATE OBJECT boxed.\nboxed->tag = %s=>tag_ref.\nboxed->oval = native.\nresult = %s.", dyn, dyn, call(hir.T(hir.Dynamic), "boxed"))
 		case hir.Dynamic:
-			line("DATA text TYPE string.\nDATA key TYPE string.\nDATA comma TYPE string.\nDATA child TYPE REF TO %s.\nDATA row TYPE %s=>entry.", dyn, dyn)
+			line("DATA text TYPE string.\nDATA key TYPE string.\nDATA comma TYPE string.\nDATA parts TYPE string_table.\nDATA child TYPE REF TO %s.\nDATA row TYPE %s=>entry.", dyn, dyn)
 			line("TYPES: BEGIN OF indexed_entry, idx TYPE p LENGTH 8 DECIMALS 0, row TYPE %s=>entry, END OF indexed_entry.", dyn)
 			line("DATA indexed TYPE STANDARD TABLE OF indexed_entry WITH DEFAULT KEY.\nDATA indexed_row TYPE indexed_entry.\nDATA rest TYPE %s=>entries_type.\nDATA ordered TYPE %s=>entries_type.\nDATA canonical TYPE string.\nDATA idx TYPE p LENGTH 8 DECIMALS 0.", dyn, dyn)
 			line("CASE p0->tag.\nWHEN %s=>tag_string.\nresult = quote( p0->sval ).\nWHEN %s=>tag_number.\nIF p0->number_special <> 0.\nresult = `null`.\nELSE.\nresult = number( p0->nval ).\nENDIF.\nWHEN %s=>tag_boolean.", dyn, dyn, dyn)
 			line("IF p0->bval = abap_true.\nresult = `true`.\nELSE.\nresult = `false`.\nENDIF.\nWHEN %s=>tag_null.\nresult = `null`.\nWHEN %s=>tag_array.", dyn, dyn)
-			line("enter( p0 ).\nDATA itemidx TYPE i.\nDATA childref TYPE REF TO object.\nresult = `[`.\nWHILE itemidx < lines( p0->items ).\nitemidx = itemidx + 1.\nREAD TABLE p0->items INDEX itemidx INTO childref.\nchild ?= childref.\ntext = %s.\nIF text IS INITIAL.\ntext = `null`.\nENDIF.\nCONCATENATE result comma text INTO result RESPECTING BLANKS.\ncomma = `,`.\nENDWHILE.\nCONCATENATE result `]` INTO result.\nleave( p0 ).", call(t, "child"))
+			line("enter( p0 ).\nDATA itemidx TYPE i.\nDATA childref TYPE REF TO object.\nAPPEND `[` TO parts.\nWHILE itemidx < lines( p0->items ).\nitemidx = itemidx + 1.\nREAD TABLE p0->items INDEX itemidx INTO childref.\nchild ?= childref.\ntext = %s.\nIF text IS INITIAL.\ntext = `null`.\nENDIF.\nIF comma IS NOT INITIAL.\nAPPEND comma TO parts.\nENDIF.\nAPPEND text TO parts.\ncomma = `,`.\nENDWHILE.\nAPPEND `]` TO parts.\nCONCATENATE LINES OF parts INTO result RESPECTING BLANKS.\nleave( p0 ).", call(t, "child"))
 			if subset {
 				// A function-valued own toJSON is invoked before enumeration
 				// by JSON.stringify. This runtime has no certified call ABI.
@@ -501,8 +503,8 @@ ENDMETHOD.
 			} else {
 				line("WHEN %s=>tag_object.", dyn)
 			}
-			line("enter( p0 ).\nLOOP AT p0->entries INTO row.\nCLEAR canonical.\nIF row-k CO `0123456789` AND row-k IS NOT INITIAL AND strlen( row-k ) <= 10.\nidx = row-k.\ncanonical = |{ idx }|.\nENDIF.\nIF canonical IS NOT INITIAL AND canonical = row-k AND idx < 4294967295.\nindexed_row-idx = idx.\nindexed_row-row = row.\nAPPEND indexed_row TO indexed.\nELSE.\nAPPEND row TO rest.\nENDIF.\nENDLOOP.\nSORT indexed BY idx.\nLOOP AT indexed INTO indexed_row.\nAPPEND indexed_row-row TO ordered.\nENDLOOP.\nAPPEND LINES OF rest TO ordered.\nresult = `{`.")
-			line("LOOP AT ordered INTO row.\ntext = %s.\nIF text IS INITIAL.\nCONTINUE.\nENDIF.\nkey = quote( row-k ).\nCONCATENATE result comma key `:` text INTO result RESPECTING BLANKS.\ncomma = `,`.\nENDLOOP.\nCONCATENATE result `}` INTO result.\nleave( p0 ).", call(t, "row-v"))
+			line("enter( p0 ).\nLOOP AT p0->entries INTO row.\nCLEAR canonical.\nIF row-k CO `0123456789` AND row-k IS NOT INITIAL AND strlen( row-k ) <= 10.\nidx = row-k.\ncanonical = |{ idx }|.\nENDIF.\nIF canonical IS NOT INITIAL AND canonical = row-k AND idx < 4294967295.\nindexed_row-idx = idx.\nindexed_row-row = row.\nAPPEND indexed_row TO indexed.\nELSE.\nAPPEND row TO rest.\nENDIF.\nENDLOOP.\nSORT indexed BY idx.\nLOOP AT indexed INTO indexed_row.\nAPPEND indexed_row-row TO ordered.\nENDLOOP.\nAPPEND LINES OF rest TO ordered.\nAPPEND `{` TO parts.")
+			line("LOOP AT ordered INTO row.\ntext = %s.\nIF text IS INITIAL.\nCONTINUE.\nENDIF.\nkey = quote( row-k ).\nIF comma IS NOT INITIAL.\nAPPEND comma TO parts.\nENDIF.\nCONCATENATE key `:` INTO key.\nAPPEND key TO parts.\nAPPEND text TO parts.\ncomma = `,`.\nENDLOOP.\nAPPEND `}` TO parts.\nCONCATENATE LINES OF parts INTO result RESPECTING BLANKS.\nleave( p0 ).", call(t, "row-v"))
 			line("WHEN %s=>tag_ref.", dyn)
 			// Most-derived matches precede bases; casts work on ABAP 7.02.
 			classes := append([]*hir.Class(nil), e.p.Classes...)
