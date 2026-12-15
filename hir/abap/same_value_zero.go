@@ -72,7 +72,7 @@ func (e *emitter) sameValueZeroMethod(t hir.Type, n, s string) string {
 // Set<Local> over m.locals), but one JavaScript object, so entries match by
 // the view's source graph.
 func (e *emitter) liveKey(t hir.Type) bool {
-	if t.Kind != hir.OrderedMap && t.Kind != hir.OrderedSet || len(t.Args) == 0 || t.Args[0].Kind != hir.ClassRef {
+	if t.Kind != hir.OrderedMap && t.Kind != hir.OrderedSet || len(t.Args) == 0 || t.Args[0].Kind != hir.ClassRef || e.p == nil || len(e.liveClasses) == 0 {
 		return false
 	}
 	for c := e.classBy(t.Args[0].Name); c != nil; c = e.classBy(c.Super) {
