@@ -6,6 +6,7 @@
 // --main makes main call ZCL_ABAPITI_MAIN=>RUN (emit-abap --initialize) and
 // report an ABAP exception or Go panic with its host location, original CX
 // diagnostics and previous chain (also through a JS Error payload), exit 3.
+// STEP4B_CPUPROFILE=FILE at run time writes a Go CPU profile of the run.
 // Before RUN, --main configures ZCL_ABAPITI_HOSTIO with absolute snapshot and
 // stdout paths (defaults OUT/fs-snapshot.json and OUT/gogen.go; override with
 // --snapshot FILE and --stdout FILE). These paths are fixed at build time.
@@ -46,7 +47,7 @@ const tool = (name) => import(pathToFileURL(join(osg, 'tools/gogen', name)));
 const settings = osgBuildSettings();
 const timing = fromGo ? {fromGo} : {};
 const entryMain = `package main
-import("fmt";"os";"reflect";"regexp";"runtime";"strings";"osg/gogen/abap")
+import("fmt";"os";"reflect";"regexp";"runtime";"runtime/pprof";"strings";"osg/gogen/abap")
 func hostLocation() string {
  pcs:=make([]uintptr,256);n:=runtime.Callers(3,pcs)
  frames:=runtime.CallersFrames(pcs[:n])
@@ -157,6 +158,9 @@ func main(){
   fmt.Fprintf(os.Stderr,"step4b: run failed: %s (at %s)\\n",strings.SplitN(fmt.Sprint(x),"\\n",2)[0],hostLocation())
   for _,line:=range exceptionChain(session,x) {fmt.Fprintf(os.Stderr,"step4b: %s\\n",line)}
   os.Exit(3)}}()
+ // STEP4B_CPUPROFILE=FILE writes a Go CPU profile; it is stopped before the
+ // exit above (deferred later, so it runs first) and on a normal return.
+ if p:=os.Getenv("STEP4B_CPUPROFILE");p!="" {if f,err:=os.Create(p);err==nil {pprof.StartCPUProfile(f);defer pprof.StopCPUProfile()}}
  ZCL_ABAPITI_HOSTIO_CONFIGURE(session, ${JSON.stringify(snapshot)}, ${JSON.stringify(stdout)}, "X", "X")
  ZCL_ABAPITI_MAIN_RUN(session)
 }

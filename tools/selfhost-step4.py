@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """Emit, build and compare TS-HG gogen against the pinned Node step-4 driver.
 
-Usage: tools/selfhost-step4.py [--inputs PATH] [--expect-ref <sha256-prefix>] [--list-traps] [--abap] <abapiti-bin> <osg> <abaplint> <transpiler> <out-dir>
+Usage: tools/selfhost-step4.py [--inputs PATH] [--cover-inputs PATH]... [--expect-ref <sha256-prefix>] [--list-traps] [--abap] <abapiti-bin> <osg> <abaplint> <transpiler> <out-dir>
 
 --inputs stages an alternative inputs JSON for Node, replay and Go, restoring the
 captured inputs on exit, and prints its Node reference SHA256. --expect-ref is optional.
+
+--cover-inputs (repeatable; step 4c) runs the driver once more per inputs JSON after
+the reference, into the same V8 coverage, with GOGEN_NOLINE=1 as the 4c reference runs
+it; its output is discarded. Reachability then covers those workloads too, so the
+emitted program does not trap their paths as unexecuted (the 4b emission covered the
+step-4 workload only, and gogen compiling gogen.abap reached an unexecuted body).
 
 --list-traps skips go build/run/cmp: from the one emission it lists every trap
 site whose source lies in code the Node reference executed (V8 block coverage)
@@ -380,6 +386,15 @@ def main(args):
         inputs = Path(args[i + 1]).resolve().read_bytes()
         json.loads(inputs)  # Reject malformed JSON before changing the checkout.
         args = args[:i] + args[i + 2:]
+    cover = []
+    while '--cover-inputs' in args:
+        i = args.index('--cover-inputs')
+        if i + 1 >= len(args):
+            print(__doc__, file=sys.stderr)
+            return 2
+        cover.append(Path(args[i + 1]).resolve().read_bytes())
+        json.loads(cover[-1])
+        args = args[:i] + args[i + 2:]
     expect = None
     if '--expect-ref' in args:
         i = args.index('--expect-ref')
@@ -409,7 +424,7 @@ def main(args):
     driver = osg / '.local/step4/step4-driver.mjs'
     original = driver.read_bytes()
     inputs_path = driver.with_name('step4-inputs.json')
-    original_inputs = inputs_path.read_bytes() if inputs is not None and inputs_path.exists() else None
+    original_inputs = inputs_path.read_bytes() if (inputs is not None or cover) and inputs_path.exists() else None
     host_ts = driver.with_name('step4-host.ts')
     config_path = osg / 'tsconfig.selfhost-step4.json'
     temporary = [host_ts, config_path]
@@ -450,6 +465,14 @@ def main(args):
             raise RuntimeError('Node reference is empty; see reference.log')
         if inputs is not None:
             print(f'step4-reference: sha256={digest(ref)}')
+        staged = inputs_path.read_bytes() if cover else None
+        for n, extra_inputs in enumerate(cover):
+            (out / f'cover-inputs-{n}.json').write_bytes(extra_inputs)
+            inputs_path.write_bytes(extra_inputs)
+            heavy(['node', driver], f'cover-{n}', stdout=subprocess.DEVNULL,
+                  extra={'NODE_V8_COVERAGE': str(out / 'v8'), 'GOGEN_NOLINE': '1'}, memory='48G')
+        if cover:
+            inputs_path.write_bytes(staged)
         if expect and not digest(ref).startswith(expect):
             raise RuntimeError(f'reference SHA256 mismatch: {digest(ref)}; expected {expect}')
         (out / 'closure.mjs').write_text(CLOSURE)
@@ -571,7 +594,7 @@ def main(args):
         print(str(error), file=sys.stderr)
         return 1
     finally:
-        if inputs is not None:
+        if inputs is not None or cover:
             if original_inputs is None:
                 inputs_path.unlink(missing_ok=True)
             else:
