@@ -470,7 +470,8 @@ def main(args):
             (out / f'cover-inputs-{n}.json').write_bytes(extra_inputs)
             inputs_path.write_bytes(extra_inputs)
             heavy(['node', driver], f'cover-{n}', stdout=subprocess.DEVNULL,
-                  extra={'NODE_V8_COVERAGE': str(out / 'v8'), 'GOGEN_NOLINE': '1'}, memory='48G')
+                  extra={'NODE_V8_COVERAGE': str(out / 'v8'), 'GOGEN_NOLINE': '1',
+                         'NODE_OPTIONS': (env.get('NODE_OPTIONS', '') + ' --max-old-space-size=40000').strip()}, memory='48G')
         if cover:
             inputs_path.write_bytes(staged)
         if expect and not digest(ref).startswith(expect):
