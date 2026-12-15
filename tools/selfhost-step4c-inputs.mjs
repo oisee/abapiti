@@ -48,7 +48,7 @@ export function slicePrefix(dir, root, limit) {
     const name = queue.shift(), file = main(name);
     if (!file) continue;
     order.push(name);
-    for (const match of readFileSync(join(dir, file), 'utf8').matchAll(/\b(?:Z?C[LX]|Z?IF)_[A-Z0-9_]+\b/gi)) {
+    for (const match of readFileSync(join(dir, file), 'utf8').matchAll(/\b(?:Z\w*|C[LX]|IF)_\w+\b/gi)) {
       const ref = match[0].toUpperCase();
       if (!seen.has(ref) && main(ref)) { seen.add(ref); queue.push(ref); }
     }
