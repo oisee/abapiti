@@ -133,22 +133,74 @@ Round 3 (2026-12-14/15), five gate runs:
 
 The run still lasts 69 s (1.05 GB); every trap reached before is gone.
 
-## First open stop (2026-12-15)
+## Round 4 (2026-12-15)
 
-`CX_SY_MOVE_CAST_ERROR in ?=` (no ABAP position). A Go stack of a debug build
-places it in `frontend-expressions-calls.mjs` (`leafTypes` -> `walk` ->
-`sourceOperand(item.node, ctx)`): after `isExpr(item.node, Expressions.Source)`
-is false, TypeScript narrows `item.node` from `SyntaxNode` (union interface
-with ExpressionNode, TokenNode, StructureNode, StatementNode) to the union
-without ExpressionNode, which the type predicate does not justify: an
-ExpressionNode of another kind takes that branch. ABAP emits the narrowing as
-a checked `?=` to that union interface, which ExpressionNode does not
-implement, then widens it back for the call. `05b52662` folds a nested
-narrow-then-widen `Cast`, but this site widens through the call argument, not
-a second `Cast`, so it still fails. Class A; next step: make a class
-implement each nominal union interface whose methods it already provides
-(the union interfaces are structural method sets), or emit interface
-narrowing between nominal union interfaces unchecked.
+Gate runs r1215c..r1215g (gogen at OSG `81498dd1`, OSGo pin `0171e92b`). Each
+fix has a focused test that runs the emitted ABAP on OSG against Node and was
+checked failing without the fix on OSG with the stop's own message. The
+`./tsfront` and `./hir/...` suites pass on the head (i10, docker).
+
+18. `CX_SY_MOVE_CAST_ERROR in ?=` in `leafTypes` (`frontend-expressions-
+    calls.mjs:112`) (A). After `isExpr(item.node, Source)` is false, the
+    optional `SyntaxNode` slot is narrowed to the Token|Structure|Statement
+    view, and an ExpressionNode of another kind still takes that branch.
+    Structural admission: once the union ABI is stable, a class of a wider
+    union view implements each narrower view contained in it whose methods it
+    provides (results accepted, parameters related either way, extra
+    parameters optional). Only existing views and classes of a containing view
+    are considered. Admitting earlier, while view method sets still grow, gave
+    24 "missing interface implementation" traps; admitting at the stable point
+    gives none (`cd4810aa`, `narrowed_union_admission_abap_test.go`).
+19. `view.refusal: boxed Map writes require value-based SameValueZero` (A): in
+    a program that views a string-key Map as `Map<any, V>`, every Map over
+    dynamic keys refused `set` on its own entries. Native `set` finds the key
+    through `canon` like get/has/delete; writes through a bound string-key view
+    still refuse (`1e274c3a`, `same_value_zero_abap_test.go`).
+20. `CX_SY_MOVE_CAST_ERROR in ?=` in a view read (`frontend.mjs:479`,
+    `localClasses`) (A): the LocalClass closure `getMainABAPFile: () => file`
+    (`() => ABAPFile`) is read through the ClassObject view, whose
+    `getMainABAPFile(): ABAPFile | undefined` is another function interface.
+    The ABAP emitter admits each closure class into every function interface
+    its own widens to with an equal ABAP signature (INTERFACES plus
+    forwarders, HIR unchanged) (`57e4fb46`,
+    `closure_widening_view_abap_test.go`).
+21. `view.refusal: object lookup refuses nominal storage` in `ownObject`
+    (`frontend-owned.ts:76`, `"type" in x`) (A): x holds a typed array boxed
+    by reference; the array-marker test asked the box instead of the boxed
+    storage object (`346e50ca`, `in_boxed_array_abap_test.go`).
+22. `CX_SY_MOVE_CAST_ERROR in ?=` in `emitGo` (`emit-go.mjs:346`,
+    `program.consts`) (A): the frontend program record holds
+    `Map<string, FrontendConstant>`, read through the `Program` view as
+    `Map<string, Constant>`. With typed Map views in use, a stored Map of
+    another class that implements the Map view protocol is wrapped in a view
+    of the declared class; values are unboxed to the view's type on read (the
+    live `Constant` class views the stored object) (`c879c26a`,
+    `map_field_view_abap_test.go`).
+
+Each gate: traps 0 reached (0/12 unknown), 323 unreached; emit about 330 s;
+OSG frontend 0 diagnostics; `go build` about 250 s. The run lasts 108 s
+(1.57 GB) at r1215g instead of 69 s, and now reaches gogen's emitter
+(`emitGo` -> `localConstantDeclarations`).
+
+How the stops were located: copy the run's `go` tree, make `abap.Cast` print
+`debug.Stack()` on failure (or print the stack in the constructor of
+`view.refusal` for a refusal), `go build ./cmd/step4b`, and rerun the binary
+the way `step4b-run.sh` does.
+
+## First open stop (2026-12-15, r1215g at `c879c26a`)
+
+`UNCAUGHT_EXCEPTION CX_SY_RANGE_OUT_OF_BOUNDS`. A stack (constructor of
+`CX_SY_RANGE_OUT_OF_BOUNDS` printing `debug.Stack()`) places it in
+`localConstantDeclarations` (`emit-local-constants.ts:27`, called from
+`emit-go.mjs:357`): `helpers.js` on `helpers: ConstantDeclarationHelpers |
+JsDeclarations`. The emitted code boxes the helpers object and passes it to
+the structural union view's `convert`, whose `decode` raises `view.refusal`
+(converted to the range error); the helpers object is the nominal instance of
+the `{type: goType, literal: constLiteral}` literal, not structural storage.
+Probably class A: a union reference that already holds a nominal member
+instance should be read directly (`js` absent reads undefined), not
+re-decoded from storage. Not yet confirmed which of the decode's refusals
+fires (nominal storage is the likely one).
 
 ## Not done
 
