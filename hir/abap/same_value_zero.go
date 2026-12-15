@@ -32,7 +32,12 @@ func (e *emitter) sameValueZeroDefinition(t hir.Type, key string) (string, strin
 	if e.liveKey(t) {
 		// Two views of one record are one JavaScript object.
 		source := e.name("view.source")
-		body.WriteString("IF row-k IS BOUND AND p0 IS BOUND AND row-k->" + source + " IS BOUND AND row-k->" + source + " = p0->" + source + ".\nresult = row-k.\nRETURN.\nENDIF.\n")
+		// A view over a stored object of another class reads it through a
+		// fresh reference box each time: the boxed object is the identity.
+		d := e.name("runtime.dynamic")
+		body.WriteString("IF row-k IS BOUND AND p0 IS BOUND AND row-k->" + source + " IS BOUND AND p0->" + source + " IS BOUND.\n")
+		body.WriteString("IF row-k->" + source + " = p0->" + source + ".\nresult = row-k.\nRETURN.\nENDIF.\n")
+		body.WriteString("IF row-k->" + source + "->tag = " + d + "=>tag_ref AND p0->" + source + "->tag = " + d + "=>tag_ref AND row-k->" + source + "->oval IS BOUND AND row-k->" + source + "->oval = p0->" + source + "->oval.\nresult = row-k.\nRETURN.\nENDIF.\nENDIF.\n")
 	} else if k.Kind == hir.Dynamic {
 		d := e.name("runtime.dynamic")
 		body.WriteString("IF row-k IS BOUND AND p0 IS BOUND AND row-k->tag = p0->tag.\n")
