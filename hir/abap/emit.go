@@ -15,39 +15,40 @@ import (
 )
 
 type emitter struct {
-	testPackages    bool
-	factoryTestPart bool
-	chaiUsed        bool
-	chaiArrays      []hir.Type
-	chaiMaps        []hir.Type
-	ownKeysUsed     bool
-	ownAdapters     map[string]bool
-	classIndex      map[string]*hir.Class
-	descendantIndex map[string][]*hir.Class
-	liveClasses     map[string]bool
-	dynamicGetKeys  map[string]bool
-	arrayViews      bool
-	recordDelete    bool
-	numberExprs     map[*hir.Expr]bool
-	numberFields    map[string]map[string]bool
-	constructorArgs bool
-	constructorGet  bool
-	configJSON      bool
-	subsetJSONRoots []hir.Type
-	jsonOwnKeys     bool
-	promiseUsed     bool
-	p               *hir.Program
-	names           *hir.Names
-	files           map[string]string
-	types           map[string]bool
-	reviewedOps     map[string]bool
-	err             error
-	refusals        *[]error
-	currentMethod   *hir.Method
-	assertionOwners map[string]bool
-	currentNode     *hir.Node
-	valueSlots      map[string]bool
-	materialized    map[string]bool
+	testPackages     bool
+	factoryTestPart  bool
+	chaiUsed         bool
+	chaiArrays       []hir.Type
+	chaiMaps         []hir.Type
+	ownKeysUsed      bool
+	ownAdapters      map[string]bool
+	classIndex       map[string]*hir.Class
+	descendantIndex  map[string][]*hir.Class
+	liveClasses      map[string]bool
+	dynamicGetKeys   map[string]bool
+	arrayViews       bool
+	recordDelete     bool
+	recordStringDone bool
+	numberExprs      map[*hir.Expr]bool
+	numberFields     map[string]map[string]bool
+	constructorArgs  bool
+	constructorGet   bool
+	configJSON       bool
+	subsetJSONRoots  []hir.Type
+	jsonOwnKeys      bool
+	promiseUsed      bool
+	p                *hir.Program
+	names            *hir.Names
+	files            map[string]string
+	types            map[string]bool
+	reviewedOps      map[string]bool
+	err              error
+	refusals         *[]error
+	currentMethod    *hir.Method
+	assertionOwners  map[string]bool
+	currentNode      *hir.Node
+	valueSlots       map[string]bool
+	materialized     map[string]bool
 	// Native dispatch bodies are generated at first use to retain refusal context.
 	nativeCalls map[string]string
 	// Usage gates keep the emitted file set of programs that do not use the
@@ -2961,32 +2962,18 @@ func (b *body) runtimeOp(x *hir.Expr, n string) {
 		return
 	case "dynamic.typeof", "dynamic.typeofValue", "dynamic.toString", "dynamic.recordString":
 		if x.Op == "dynamic.recordString" {
-			b.line("IF " + a + " IS BOUND.")
-			b.line("IF " + a + "->tag = " + b.e.name("runtime.dynamic") + "=>tag_array OR " + a + "->tag = " + b.e.name("runtime.dynamic") + "=>tag_ref.")
-			b.stmt(&hir.Stmt{Kind: hir.Trap, Name: x.Source + ": ABAP record string conversion requires primitive dynamic storage"})
-			b.line("ENDIF.")
-			b.line("ENDIF.")
+			// Arrays (boxed or by reference) and structural records take
+			// JavaScript's ToString in the runtime (record_string.go).
+			b.e.recordStringRuntime()
+			b.line("IF " + a + " IS BOUND.\n" + n + " = " + a + "->record_string( ).\nELSE.\n" + n + " = `undefined`.\nENDIF.")
+			return
 		}
 		b.line("IF " + a + " IS BOUND.")
 		method := "type_of"
-		if x.Op == "dynamic.toString" || x.Op == "dynamic.recordString" {
+		if x.Op == "dynamic.toString" {
 			method = "to_string"
 		}
-		if x.Op == "dynamic.recordString" {
-			// Ordinary tagged records have Object.prototype's default coercion.
-			// Presence, including an own undefined hook, leaves that domain.
-			b.line("IF " + a + "->tag = " + b.e.name("runtime.dynamic") + "=>tag_object.")
-			for _, key := range []string{"toString", "valueOf", "__proto__"} {
-				b.line("READ TABLE " + a + "->entries WITH KEY k = `" + key + "` TRANSPORTING NO FIELDS.\nIF sy-subrc = 0.")
-				b.stmt(&hir.Stmt{Kind: hir.Trap, Name: x.Source + ": record string conversion requires the original default Object coercion hooks"})
-				b.line("ENDIF.")
-			}
-			b.line(n + " = `[object Object]`.\nELSE.")
-		}
 		b.line(n + " = " + a + "->" + method + "( ).")
-		if x.Op == "dynamic.recordString" {
-			b.line("ENDIF.")
-		}
 		if x.Op == "dynamic.typeofValue" {
 			// Keep the ordinary box representation and the Go callable predicate,
 			// but test one shared marker instead of enumerating every closure here.
