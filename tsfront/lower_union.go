@@ -222,6 +222,89 @@ func (l *lowerer) completeUnionInterfaces() {
 	}
 }
 
+// admitNarrowedUnionMembers lets a class of a wider union implement a
+// narrower union view whose members it provides. A type predicate's false
+// branch narrows unsoundly: after `isExpr(node, Source)` is false, TypeScript
+// views a SyntaxNode as the union without ExpressionNode, yet an
+// ExpressionNode of another kind still flows there. TypeScript typing is
+// structural, ABAP interfaces are nominal, so the checked cast to the narrow
+// view must admit the class. Only views that exist (a declared or narrowed
+// type in the program) and only classes of a union that contains the narrow
+// one are considered, so the declarations stay proportional. It runs once the
+// union ABI is stable (view method sets grow while bodies are lowered) and
+// reports whether it admitted a class.
+func (l *lowerer) admitNarrowedUnionMembers() bool {
+	keys := []string{}
+	for key := range l.unions {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	admitted := false
+	for _, nk := range keys {
+		narrow := l.unions[nk]
+		inNarrow := map[string]bool{}
+		for _, p := range narrow.parts {
+			inNarrow[p.Name] = true
+		}
+		target := hir.Type{Kind: hir.InterfaceRef, Name: narrow.iface.Name}
+		for _, wk := range keys {
+			wide := l.unions[wk]
+			if wide == narrow || len(wide.parts) <= len(narrow.parts) {
+				continue
+			}
+			contains := 0
+			for _, p := range wide.parts {
+				if inNarrow[p.Name] {
+					contains++
+				}
+			}
+			if contains != len(narrow.parts) {
+				continue
+			}
+			for _, p := range wide.parts {
+				if inNarrow[p.Name] || p.Kind != hir.ClassRef || l.acceptsType(target, p) {
+					continue
+				}
+				if l.providesUnionMethods(p, narrow.iface) {
+					l.recordImplements(p, target)
+					admitted = true
+				}
+			}
+		}
+	}
+	return admitted
+}
+
+// providesUnionMethods reports whether class t has every method of the view
+// with a signature TypeScript would accept: a result the view's result
+// accepts, parameters related either way (method bivariance), extra
+// parameters optional.
+func (l *lowerer) providesUnionMethods(t hir.Type, view *hir.Interface) bool {
+	own := l.unionMethods(t)
+	for _, m := range view.Methods {
+		o := own[m.Name]
+		if o == nil {
+			return false
+		}
+		if !m.Result.Equal(o.Result) && !l.acceptsType(m.Result, o.Result) {
+			return false
+		}
+		for j, p := range o.Params {
+			if j >= len(m.Params) {
+				if p.Type.Kind != hir.Optional {
+					return false
+				}
+				continue
+			}
+			q := m.Params[j]
+			if p.Variadic != q.Variadic || !p.Type.Equal(q.Type) && !l.acceptsType(p.Type, q.Type) && !l.acceptsType(q.Type, p.Type) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Keep data membership independently of the method-only reference ABI. A
 // nominal or callable alternative prevents structural admission of this union.
 func (l *lowerer) structuralUnionMembers(parts []hir.Type) []hir.StructuralMember {

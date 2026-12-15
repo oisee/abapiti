@@ -16,7 +16,7 @@ func (l *lowerer) stabilizeUnionABI() {
 		l.covariantImplements()
 		l.eraseGenericOverrides()
 		l.completeUnionInterfaces()
-		if before == l.unionABIStamp() {
+		if before == l.unionABIStamp() && !(l.unprunedFeatures && l.admitNarrowedUnionMembers()) {
 			return
 		}
 	}
