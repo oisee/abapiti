@@ -105,18 +105,50 @@ synthesized class); those are now listed in `unknown-traps.tsv` (`e4ef0d44`).
 The run now lasts 69 s (1.05 GB); traps 10 reached (0/12 unknown), 324
 unreached.
 
-## First open stop (2026-12-14)
+Round 3 (2026-12-14/15), five gate runs:
 
-Reached lowering trap `tools/gogen/frontend.mjs:884:181` (`classIr`): "ABAP
-boxed Set requires value-based SameValueZero" at `frontend.mjs:1132`
-(`new Set([...sig.params.map((p) => p.name), sig.returning?.name].filter(Boolean))`)
-and `:1136` (`known.has(vname)`). Class A: a Set over `string | undefined`
-(the `filter(Boolean)` does not narrow) is boxed and needs value equality;
-either narrow `filter(Boolean)` to `string[]` or give boxed Sets
-SameValueZero over primitives. It is the first of the 10 reached traps; the
-others (boxed Set/Map allocations, `dynamic.toNumber`, union-reference Map
-keys in `sink-locals.ts`, `util.isDeepStrictEqual`, a `\S` class in a POSIX
-regexp) follow.
+15. Reached traps, in the order the run met them (all A):
+    - boxed Set/Map keys (`frontend.mjs:884/1759/3554`): Maps over dynamic
+      keys and Sets over optional scalars look keys up through `canon`, which
+      finds a SameValueZero-equal key: primitives by value (NaN = NaN,
+      -0 = 0, undefined = undefined), references and graphs by identity
+      (`20de9489`, `same_value_zero.go`);
+    - `dynamic.toNumber` (`emit-go.mjs:896`): null, booleans, numbers and
+      strings convert; NaN, non-finite numbers and objects raise;
+    - union keys (`sink-locals.ts`, `emit-go.mjs:1343`): only a key that is
+      itself a union reference refuses; arrays of union records key by
+      identity;
+    - `[\s\S]` (`sink-locals.ts:123`): refused only on the legacy POSIX
+      path; in a class that also holds `\s` the JavaScript class emits the
+      engine's `\S` (`9190ef2a`); the per-program literal table also admits
+      what Go's iterator/extended grammars certify (`0941bc0f`);
+    - `util.isDeepStrictEqual` (`emit-table-move.ts:87`): records by own
+      keys, arrays by own indices and length, primitives by SameValue except
+      that -0 equals +0 (`297c5a27`, `deep_strict_equal.go`).
+    After these, `step4b-traps` is 0 reached (0/12 unknown), 323 unreached.
+16. `new RegExp("<" + t + ">([^<]*)</" + t + ">")` (`frontend.mjs:872`):
+    runtime patterns of plain characters, classes, groups and single
+    quantifiers are admitted (`297c5a27`, `0941bc0f`).
+17. matchAll with the u flag steps over a surrogate pair (`9190ef2a`).
+
+The run still lasts 69 s (1.05 GB); every trap reached before is gone.
+
+## First open stop (2026-12-15)
+
+`CX_SY_MOVE_CAST_ERROR in ?=` (no ABAP position). A Go stack of a debug build
+places it in `frontend-expressions-calls.mjs` (`leafTypes` -> `walk` ->
+`sourceOperand(item.node, ctx)`): after `isExpr(item.node, Expressions.Source)`
+is false, TypeScript narrows `item.node` from `SyntaxNode` (union interface
+with ExpressionNode, TokenNode, StructureNode, StatementNode) to the union
+without ExpressionNode, which the type predicate does not justify: an
+ExpressionNode of another kind takes that branch. ABAP emits the narrowing as
+a checked `?=` to that union interface, which ExpressionNode does not
+implement, then widens it back for the call. `05b52662` folds a nested
+narrow-then-widen `Cast`, but this site widens through the call argument, not
+a second `Cast`, so it still fails. Class A; next step: make a class
+implement each nominal union interface whose methods it already provides
+(the union interfaces are structural method sets), or emit interface
+narrowing between nominal union interfaces unchecked.
 
 ## Not done
 
