@@ -130,6 +130,7 @@ func (e *emitter) collectInterfaceAdmissions() {
 			stmt(m.Body, c, m)
 		}
 	}
+	e.planClosureWidenings()
 	for changed := true; changed; {
 		changed = false
 		for _, a := range e.interfaceAdmissionOrder {
